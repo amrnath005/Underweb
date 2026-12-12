@@ -206,6 +206,63 @@ export class JwtAuditor {
           cvss: 3.1
         });
       }
+
+      // Finding 4: Risky JWT header parameters (external jku/x5u or path traversal in kid)
+      const kidStr = t.header && t.header.kid ? String(t.header.kid) : '';
+      const hasExternalKeyUrl = Boolean(t.header && (t.header.jku || t.header.x5u));
+      const hasRiskyKid = /(\.\.[/\\]|[';])/.test(kidStr);
+      if (hasExternalKeyUrl || hasRiskyKid) {
+        findings.push({
+          id: 'JWT_HEADER_KID_JKU_RISK',
+          category: 'SECURITY',
+          severity: 'HIGH',
+          title: `Risky JWT Key Header Parameter (${hasExternalKeyUrl ? 'jku/x5u' : 'kid'})`,
+          affectedUrl: session.url || session.primaryDomain,
+          observed: `JWT header in ${t.location} specifies ${hasExternalKeyUrl ? `external key URL (${t.header.jku || t.header.x5u})` : `suspicious kid ("${kidStr.slice(0, 60)}")`}`,
+          expected: 'Fixed server-side key lookup mapped cleanly without user-controlled paths or external JWK URLs',
+          description: 'Tokens carrying external jku/x5u URLs or unsanitized kid key identifiers can lead to key-spoofing or key-confusion verification bypasses if verified dynamically (CWE-347).',
+          remediation: 'Pin JWKS endpoints strictly server-side, ignore token jku/x5u headers, and validate kid strictly against an alphanumeric key-ID allowlist.',
+          cwe: 'CWE-347',
+          cvss: 7.4
+        });
+      }
+
+      // Finding 5: Non-expiring JWT (missing exp claim)
+      if (t.payload && t.payload.exp === undefined) {
+        findings.push({
+          id: 'JWT_MISSING_EXPIRATION',
+          category: 'SECURITY',
+          severity: 'MEDIUM',
+          title: 'JWT Token Lacks Expiration Claim (exp)',
+          affectedUrl: session.url || session.primaryDomain,
+          observed: `JWT in ${t.location} omits mandatory "exp" timestamp claim`,
+          expected: 'Short-lived access tokens with explicit "exp" claim',
+          description: 'JWTs without an expiration claim remain valid indefinitely if leaked unless explicitly revoked server-side (CWE-613).',
+          remediation: 'Always sign JWTs with a bounded exp claim (e.g., 15 minutes for access tokens) and rotate refresh tokens safely.',
+          cwe: 'CWE-613',
+          cvss: 4.3
+        });
+      }
+
+      // Finding 6: Sensitive secret/PII key embedded inside client-readable JWT payload
+      if (t.payload && typeof t.payload === 'object') {
+        const sensitiveClaims = Object.keys(t.payload).filter(k => /^(?:password|passwd|secret|api_?key|private_?key|ssn|totp_?secret)$/i.test(k));
+        if (sensitiveClaims.length > 0) {
+          findings.push({
+            id: 'JWT_SENSITIVE_CLAIM_EXPOSED',
+            category: 'SECURITY',
+            severity: 'HIGH',
+            title: `Sensitive Claim Key Embedded in Base64 JWT Payload (${sensitiveClaims.join(', ')})`,
+            affectedUrl: session.url || session.primaryDomain,
+            observed: `JWT in ${t.location} carries client-readable claim key(s): ${sensitiveClaims.join(', ')} (values masked)`,
+            expected: 'Only opaque identifiers and non-sensitive authorization scopes inside signed JWTs',
+            description: 'Standard JWS tokens are Base64Url-encoded, NOT encrypted. Any script or user holding the token can decode sensitive claims cleanly (CWE-200).',
+            remediation: 'Remove sensitive fields and credentials from JWT payloads immediately; store only non-sensitive subject/scope claims.',
+            cwe: 'CWE-200',
+            cvss: 6.5
+          });
+        }
+      }
     }
 
     return {

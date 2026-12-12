@@ -22,6 +22,22 @@ if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session &&
 // Start message router listener
 messageRouter.listen();
 
+// Helper: Inject page-analyzer.js directly in MAIN world (bypasses strict page CSP on <script>)
+async function injectMainWorldAnalyzer(tabId, url) {
+  if (!tabId || tabId < 0 || !chrome.scripting || !chrome.scripting.executeScript) return;
+  if (!url || UrlUtils.isInternalOrSpecial(url)) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['src/content/page-analyzer.js'],
+      world: 'MAIN',
+      injectImmediately: true
+    });
+  } catch {
+    // Fallback handled by content.js <script> injector on browsers without world: 'MAIN'
+  }
+}
+
 // Inject content script into existing tabs on install or extension reload
 if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onInstalled) {
   chrome.runtime.onInstalled.addListener(async () => {
@@ -36,6 +52,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onInstalle
               target: { tabId: tab.id },
               files: ['src/content/content.js']
             });
+            await injectMainWorldAnalyzer(tab.id, tab.url);
             logger.info(`Injected content script into existing tab ${tab.id} (${tab.url})`);
           } catch {}
         }
@@ -233,6 +250,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     }
     if (tab.title && !session.title) session.title = tab.title;
     if (tab.favIconUrl && !session.favicon) session.favicon = tab.favIconUrl;
+    if (changeInfo.status === 'loading' || changeInfo.status === 'complete') {
+      injectMainWorldAnalyzer(tabId, tab.url);
+    }
   }
 });
 

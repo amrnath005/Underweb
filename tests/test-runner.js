@@ -32,6 +32,23 @@ import { SourceTreeReconstructor } from '../src/security/source-tree-reconstruct
 import { RouteHarvester } from '../src/security/route-harvester.js';
 import { JwtAuditor } from '../src/security/jwt-auditor.js';
 import { runSecurityPipelineTests } from './security-pipeline.test.js';
+import { runBountyPipelineTests } from './bounty-pipeline.test.js';
+import { runAutonomousSecurityTests } from './autonomous-security.test.js';
+import { runPostMessageTests } from './postmessage-analyzer.test.js';
+import { runExtendedReconTests } from './extended-reconnaissance.test.js';
+import { runIdorDiffStudioTests } from './idor-diff-studio.test.js';
+import { runFraudShieldTests } from './fraud-shield.test.js';
+import { runProtocolAndAstTests } from './protocol-and-ast.test.js';
+import { runRemediationBlueprintTests } from './remediation-blueprint.test.js';
+import { runHydrationInspectorTests } from './hydration-inspector.test.js';
+import { runFlowCloudCausalTests } from './flow-cloud-causal.test.js';
+import { runBundlePipelineWiringTests } from './bundle-pipeline-wiring.test.js';
+import { runV2HardeningPrivacyDiffTests } from './v2-hardening-privacy-diff.test.js';
+import { runBlastDeobfDnsTests } from './blast-deobf-dns.test.js';
+import { runEnterpriseBeastTests } from './enterprise-beast.test.js';
+import { runDefenseSuiteTests } from './defense-suite.test.js';
+import { runAdvancedSurfaceTests } from './advanced-surface.test.js';
+import { runRuntimeTelemetryTests } from './runtime-telemetry.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1152,6 +1169,91 @@ suite('SecurityAnalyzer Recon Integration & Dossier Exporter', () => {
 // 28. Evidence-Driven Pipeline & Defensive Security Observations
 // -------------------------------------------------------------
 runSecurityPipelineTests(assert, suite);
+
+// -------------------------------------------------------------
+// 29. Offensive Recon & Bug Bounty Exposure Suite
+// -------------------------------------------------------------
+runBountyPipelineTests(assert, suite);
+
+// -------------------------------------------------------------
+// 30. Autonomous Security Engineering & Attack Surface Intelligence
+// -------------------------------------------------------------
+runAutonomousSecurityTests(assert, suite);
+
+// -------------------------------------------------------------
+// 31. PostMessage & Cross-Window Security Matrix
+// -------------------------------------------------------------
+runPostMessageTests(suite, assert);
+
+// -------------------------------------------------------------
+// 32. Extended Reconnaissance Suite (Panels 07 to 12)
+// -------------------------------------------------------------
+runExtendedReconTests(suite, assert);
+
+// -------------------------------------------------------------
+// 33. Authorization & IDOR State-Diff Studio (Panel 13)
+// -------------------------------------------------------------
+runIdorDiffStudioTests(suite, assert);
+
+// -------------------------------------------------------------
+// 34. Pre-Attack Fraud & Phishing Shield (Panel 14)
+// -------------------------------------------------------------
+runFraudShieldTests(suite, assert);
+
+// -------------------------------------------------------------
+// 35. JS AST, OAuth & Service Worker Auditors (Panels 15-17)
+// -------------------------------------------------------------
+runProtocolAndAstTests(suite, assert);
+
+// -------------------------------------------------------------
+// 36. Remediation Blueprints & Fetched JS Bundle Auditing
+// -------------------------------------------------------------
+runRemediationBlueprintTests(suite, assert);
+
+// -------------------------------------------------------------
+// 37. SSR Hydration & Client-State Leak Inspector
+// -------------------------------------------------------------
+runHydrationInspectorTests(suite, assert);
+
+// -------------------------------------------------------------
+// 38. Cloud Assets, Click-to-API Causal Tracer & 7-Stage Flow
+// -------------------------------------------------------------
+runFlowCloudCausalTests(suite, assert);
+
+// -------------------------------------------------------------
+// 39. Production Bundle, SourceMap, CVE & Live API Wiring
+// -------------------------------------------------------------
+runBundlePipelineWiringTests(suite, assert);
+
+// -------------------------------------------------------------
+// 40. Hardening Pack, Fingerprinting, Media Hygiene & Session Diff
+// -------------------------------------------------------------
+runV2HardeningPrivacyDiffTests(suite, assert);
+
+// -------------------------------------------------------------
+// 41. Blast-Radius, JS Lexer Deobfuscator & DNS/CT Auditor
+// -------------------------------------------------------------
+runBlastDeobfDnsTests(suite, assert);
+
+// -------------------------------------------------------------
+// 42. Prototype Pollution, API3 & Standards Compliance (Panel 19)
+// -------------------------------------------------------------
+runEnterpriseBeastTests(suite, assert);
+
+// -------------------------------------------------------------
+// 43. Masked Metadata, CSRF, DOM Navigation, AI Surface & Deep CSP (Panel 20)
+// -------------------------------------------------------------
+runDefenseSuiteTests(suite, assert);
+
+// -------------------------------------------------------------
+// 44. SSRF Surface, CSTI/Uploads, Deep JWT & GraphQL Batching
+// -------------------------------------------------------------
+runAdvancedSurfaceTests(suite, assert);
+
+// -------------------------------------------------------------
+// 45. Live Telemetry Resilience, MV3 Quota Bounds & Rescan Routing
+// -------------------------------------------------------------
+runRuntimeTelemetryTests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

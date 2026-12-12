@@ -17,6 +17,46 @@ import { UrlUtils } from '../utils/url-utils.js';
 import { DependencyAuditor } from './dependency-auditor.js';
 import { BoundaryEnforcer } from './boundary-enforcer.js';
 import { FingerprintEngine } from '../detection/fingerprint-engine.js';
+import { MediaExposureAnalyzer } from './media-exposure-analyzer.js';
+import { ParameterHarvester } from './parameter-harvester.js';
+import { BountyReportGenerator } from './bounty-report-generator.js';
+import { CspAnalyzer } from './csp-analyzer.js';
+import { DomXssAnalyzer } from './dom-xss-analyzer.js';
+import { EndpointIntelligence } from '../network/endpoint-intelligence.js';
+import { SessionAccessAnalyzer } from './session-access-analyzer.js';
+import { EvidenceCorrelator } from './evidence-correlator.js';
+import { SarifGenerator } from './sarif-generator.js';
+import { PostMessageAnalyzer } from './postmessage-analyzer.js';
+import { OpenApiGenerator } from './openapi-generator.js';
+import { GraphqlHarvester } from './graphql-harvester.js';
+import { SriAuditor } from './sri-auditor.js';
+import { WebSocketInspector } from './websocket-inspector.js';
+import { StorageTokenAuditor } from './storage-token-auditor.js';
+import { IsolationMatrixAuditor } from './isolation-matrix-auditor.js';
+import { IdorDiffStudio } from './idor-diff-studio.js';
+import { FraudShieldAnalyzer } from './fraud-shield-analyzer.js';
+import { JsAstAuditor } from './js-ast-auditor.js';
+import { OAuthInspector } from './oauth-inspector.js';
+import { ServiceWorkerAuditor } from './serviceworker-auditor.js';
+import { HydrationStateInspector } from './hydration-state-inspector.js';
+import { CloudAssetHarvester } from './cloud-asset-harvester.js';
+import { ClickCausalTracer } from './click-causal-tracer.js';
+import { AuditFlowTracker } from './audit-flow-tracker.js';
+import { FingerprintingAuditor } from '../privacy/fingerprinting-auditor.js';
+import { MediaHygieneAuditor } from './media-hygiene-auditor.js';
+import { HardeningPackGenerator } from './hardening-pack-generator.js';
+import { BlastRadiusCalculator } from './blast-radius-calculator.js';
+import { PrototypePollutionAuditor } from './prototype-pollution-auditor.js';
+import { SensitiveSchemaProfiler } from './sensitive-schema-profiler.js';
+import { ComplianceMatrix } from './compliance-matrix.js';
+import { PageMetadataAuditor } from './page-metadata-auditor.js';
+import { CsrfHygieneAuditor } from './csrf-hygiene-auditor.js';
+import { DomNavigationAuditor } from './dom-navigation-auditor.js';
+import { AiSurfaceAuditor } from './ai-surface-auditor.js';
+import { SsrfSinkAuditor } from './ssrf-sink-auditor.js';
+import { TemplateUploadAuditor } from './template-upload-auditor.js';
+import { RemediationBlueprint } from './remediation-blueprint.js';
+import { FindingModel } from './finding-model.js';
 
 export const SECURITY_STATES = {
   ASSESSED: 'ASSESSED',
@@ -303,7 +343,11 @@ export class SecurityAnalyzer {
     // -------------------------------------------------------------
     // CATEGORY 6: Code Exposure & Source Maps (Informational)
     // -------------------------------------------------------------
-    const sourcemapFindings = SourcemapDetector.detect(requests);
+    const sourcemapReqs = [
+      ...requests,
+      ...((runtime.sourceMapUrls || []).map(u => ({ url: u })))
+    ];
+    const sourcemapFindings = SourcemapDetector.detect(sourcemapReqs);
     sourcemapFindings.forEach(f => {
       allFindings.push({
         ...f,
@@ -393,9 +437,12 @@ export class SecurityAnalyzer {
     // CATEGORY 10: Source Map Project Tree Reconstruction
     // -------------------------------------------------------------
     let sourceTree = null;
-    const rawSources = sessionSnapshot.sourceMapSources || [];
+    const rawSources = [
+      ...(Array.isArray(sessionSnapshot.sourceMapSources) ? sessionSnapshot.sourceMapSources : []),
+      ...(Array.isArray(runtime.sourceMapSources) ? runtime.sourceMapSources : [])
+    ];
     if (rawSources.length > 0) {
-      sourceTree = SourceTreeReconstructor.reconstruct(rawSources);
+      sourceTree = SourceTreeReconstructor.reconstruct([...new Set(rawSources)]);
     }
 
     // -------------------------------------------------------------
@@ -406,12 +453,499 @@ export class SecurityAnalyzer {
       detectedTechs = FingerprintEngine.detect(sessionSnapshot, rawCookies);
     } catch {}
 
-    const dependencyFindings = DependencyAuditor.audit(detectedTechs);
+    const bundleTechs = DependencyAuditor.extractVersionsFromScripts(runtime.fetchedScripts || []);
+    const mergedTechsForDeps = [...detectedTechs, ...bundleTechs];
+    const dependencyFindings = DependencyAuditor.audit(mergedTechsForDeps);
     let dependencyDeductions = 0;
     dependencyFindings.forEach(df => {
       dependencyDeductions += df.scoreDeduction;
       allFindings.push(df);
     });
+
+    // -------------------------------------------------------------
+    // CATEGORY 12: Media & Document Exposures, Presigned Cloud Storage
+    // -------------------------------------------------------------
+    const mediaReport = MediaExposureAnalyzer.analyze(sessionSnapshot);
+    mediaReport.findings.forEach(f => {
+      allFindings.push({
+        ...f,
+        isMainDocument: false,
+        isFirstParty: f.partyScope === 'FIRST_PARTY',
+        findingType: f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'CONFIRMED' : 'POTENTIAL',
+        isControlMissing: f.severity !== 'CRITICAL' && f.severity !== 'HIGH',
+        isConfirmedExploit: f.severity === 'CRITICAL' || f.severity === 'HIGH'
+      });
+    });
+
+    // -------------------------------------------------------------
+    // CATEGORY 13: Parameter & Attack Surface Harvesting (IDOR/SSRF/Auth/DOM)
+    // -------------------------------------------------------------
+    const paramReport = ParameterHarvester.harvest(sessionSnapshot);
+    paramReport.findings.forEach(f => {
+      allFindings.push({
+        ...f,
+        isMainDocument: false,
+        isFirstParty: true,
+        findingType: f.severity === 'HIGH' ? 'CONFIRMED' : 'POTENTIAL',
+        isControlMissing: f.severity !== 'HIGH',
+        isConfirmedExploit: f.severity === 'HIGH'
+      });
+    });
+
+    // -------------------------------------------------------------
+    // CATEGORY 14: Comprehensive CSP Multi-Policy & Bypass Analysis
+    // -------------------------------------------------------------
+    const rawCsp = security.headers?.['content-security-policy'] || mainReq?.responseHeaders?.['content-security-policy'] || '';
+    const reportOnlyCsp = security.headers?.['content-security-policy-report-only'] || mainReq?.responseHeaders?.['content-security-policy-report-only'] || '';
+    const metaCsp = runtime.domMetrics?.metaTags?.['content-security-policy'] || [];
+    const cspReport = CspAnalyzer.analyze(rawCsp, reportOnlyCsp, metaCsp, mainUrl);
+    cspReport.findings.forEach(f => {
+      if (f.id === 'CSP_COMPREHENSIVE_MISSING' && allFindings.some(x => x.header === 'Content-Security-Policy' || x.id === 'MISSING_CSP')) {
+        return;
+      }
+      allFindings.push({
+        ...f,
+        isMainDocument: true,
+        isFirstParty: true,
+        scoreDeduction: 0,
+        scoreExplanation: 'Evaluated defense-in-depth policy without double-counting header deduction.'
+      });
+    });
+
+    // -------------------------------------------------------------
+    // CATEGORY 15: DOM XSS & JavaScript Data Flow Analysis
+    // -------------------------------------------------------------
+    const domSinksRuntime = runtime.domSinks || [];
+    const domXssFindings = DomXssAnalyzer.processRuntimeEvents(domSinksRuntime, mainUrl);
+    const xssFlows = [];
+    const discoveredScriptBodies = [
+      ...(Array.isArray(sessionSnapshot.scriptContents) ? sessionSnapshot.scriptContents : []),
+      ...(Array.isArray(runtime.inlineScripts) ? runtime.inlineScripts.map((c, i) => ({ url: `${mainUrl}#inline-${i + 1}`, content: c })) : []),
+      ...(Array.isArray(runtime.fetchedScripts) ? runtime.fetchedScripts.map(fs => ({ url: fs.source || mainUrl, content: fs.code })) : [])
+    ];
+    discoveredScriptBodies.forEach(sc => {
+      if (sc && sc.content) {
+        const res = DomXssAnalyzer.analyzeScript(sc.content, sc.url || mainUrl);
+        xssFlows.push(...res.flows);
+        res.findings.forEach(f => domXssFindings.push(f));
+      }
+    });
+    domXssFindings.forEach(f => {
+      allFindings.push({
+        ...f,
+        isMainDocument: false,
+        isFirstParty: true,
+        scoreDeduction: f.verificationStatus === 'verified' ? 10 : 0,
+        scoreExplanation: f.verificationStatus === 'verified' ? 'Verified script execution deducted 10 points.' : 'Potential finding without deduction.'
+      });
+    });
+
+    // -------------------------------------------------------------
+    // CATEGORY 16: Endpoint Intelligence & Canonicalization
+    // -------------------------------------------------------------
+    const endpointReport = EndpointIntelligence.discover(requests, mainUrl);
+
+    // -------------------------------------------------------------
+    // CATEGORY 17: Session Lifecycle & URL Token Analysis
+    // -------------------------------------------------------------
+    const sessionCookieAudit = SessionAccessAnalyzer.auditCookies(rawCookies, primaryDomain, isHttps);
+    sessionCookieAudit.findings.forEach(f => {
+      allFindings.push({
+        ...f,
+        isMainDocument: false,
+        isFirstParty: true,
+        scoreDeduction: 0,
+        scoreExplanation: 'Session security attribute evaluated.'
+      });
+    });
+
+    const urlSessionFindings = SessionAccessAnalyzer.detectSessionIdentifiersInUrls(requests);
+    urlSessionFindings.forEach(f => {
+      allFindings.push({
+        ...f,
+        isMainDocument: false,
+        isFirstParty: true,
+        scoreDeduction: 5,
+        scoreExplanation: 'Deducted 5 points for sensitive session identifier in URL.'
+      });
+    });
+
+    // -------------------------------------------------------------
+    // CATEGORY 18: PostMessage & Cross-Window Security Audit
+    // -------------------------------------------------------------
+    const postMessageReport = PostMessageAnalyzer.analyze(sessionSnapshot);
+    if (Array.isArray(postMessageReport.findings)) {
+      postMessageReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : (f.severity === 'HIGH' ? 8 : (f.severity === 'MEDIUM' ? 3 : 0)),
+          scoreExplanation: `PostMessage security finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 19: Subresource Integrity (SRI) & Supply Chain Audit
+    // -------------------------------------------------------------
+    const sriReport = SriAuditor.audit(sessionSnapshot);
+    if (Array.isArray(sriReport.findings)) {
+      sriReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: false,
+          scoreDeduction: 2,
+          scoreExplanation: `Missing SRI on third-party script: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 20: WebSocket & Live Stream Security Inspector
+    // -------------------------------------------------------------
+    const wsReport = WebSocketInspector.inspect(sessionSnapshot);
+    if (Array.isArray(wsReport.findings)) {
+      wsReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: 10,
+          scoreExplanation: `Plaintext WebSocket transport: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 21: Client-Side Storage & Token Integrity Auditor
+    // -------------------------------------------------------------
+    const storageTokenReport = StorageTokenAuditor.audit(sessionSnapshot, rawCookies);
+    if (Array.isArray(storageTokenReport.findings)) {
+      storageTokenReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : (f.severity === 'HIGH' ? 8 : 2),
+          scoreExplanation: `Storage/Token security finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 22: Origin Isolation & CORS Defense Matrix
+    // -------------------------------------------------------------
+    const isolationReport = IsolationMatrixAuditor.audit(sessionSnapshot);
+    if (Array.isArray(isolationReport.findings)) {
+      isolationReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 2,
+          scoreExplanation: `Isolation finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 23: Authorization & IDOR Differential Analysis Studio
+    // -------------------------------------------------------------
+    const idorReport = IdorDiffStudio.analyze(sessionSnapshot);
+    if (Array.isArray(idorReport.findings)) {
+      idorReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : (f.severity === 'MEDIUM' ? 3 : 0),
+          scoreExplanation: `Authorization/IDOR finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 24: Pre-Attack Fraud & Phishing Shield
+    // -------------------------------------------------------------
+    const fraudReport = FraudShieldAnalyzer.analyze(sessionSnapshot);
+    if (Array.isArray(fraudReport.findings)) {
+      fraudReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 20 : (f.severity === 'HIGH' ? 10 : 3),
+          scoreExplanation: `Fraud Shield alert: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 25: JS AST Deobfuscation & Hidden Surface Audit
+    // -------------------------------------------------------------
+    const jsAstReport = JsAstAuditor.analyze(sessionSnapshot);
+    if (Array.isArray(jsAstReport.findings)) {
+      jsAstReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : (f.severity === 'MEDIUM' ? 3 : 0),
+          scoreExplanation: `JS AST finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 26: OAuth 2.0 / OIDC State-Machine Inspector
+    // -------------------------------------------------------------
+    const oauthReport = OAuthInspector.inspect(sessionSnapshot);
+    if (Array.isArray(oauthReport.findings)) {
+      oauthReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 3,
+          scoreExplanation: `OAuth/OIDC finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 27: Service Worker & Cache Discrepancy Auditor
+    // -------------------------------------------------------------
+    const swCacheReport = ServiceWorkerAuditor.audit(sessionSnapshot);
+    if (Array.isArray(swCacheReport.findings)) {
+      swCacheReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 2,
+          scoreExplanation: `Service Worker / Cache finding: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 28: SSR Hydration & Client-State Leak Inspector
+    // -------------------------------------------------------------
+    const hydrationReport = HydrationStateInspector.inspect(sessionSnapshot);
+    if (Array.isArray(hydrationReport.findings)) {
+      hydrationReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : (f.severity === 'HIGH' ? 8 : 3),
+          scoreExplanation: `SSR Hydration leak: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 29: Cloud Bucket, Subdomain & Webhook Harvester
+    // -------------------------------------------------------------
+    const cloudReport = CloudAssetHarvester.harvest(sessionSnapshot);
+    if (Array.isArray(cloudReport.findings)) {
+      cloudReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 0,
+          scoreExplanation: `Cloud asset discovery: ${f.title}`
+        });
+      });
+    }
+
+    const clickCausalReport = ClickCausalTracer.trace(sessionSnapshot, idorReport);
+
+    // -------------------------------------------------------------
+    // CATEGORY 30: Covert Browser Fingerprinting Auditor
+    // -------------------------------------------------------------
+    const fingerprintingReport = FingerprintingAuditor.audit(sessionSnapshot);
+    if (Array.isArray(fingerprintingReport.findings)) {
+      fingerprintingReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: false,
+          scoreDeduction: 0,
+          scoreExplanation: `Privacy fingerprinting signal: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 31: Defensive Media-Delivery & Paywall Hygiene (Redacted)
+    // -------------------------------------------------------------
+    const mediaHygieneReport = MediaHygieneAuditor.audit(sessionSnapshot);
+    if (Array.isArray(mediaHygieneReport.findings)) {
+      mediaHygieneReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 6 : 2,
+          scoreExplanation: `Media-delivery hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 32: Client-Side Prototype Pollution Auditor (CWE-1321)
+    // -------------------------------------------------------------
+    const protoReport = PrototypePollutionAuditor.audit(sessionSnapshot);
+    if (Array.isArray(protoReport.findings)) {
+      protoReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : (f.severity === 'HIGH' ? 8 : 3),
+          scoreExplanation: `Prototype pollution risk: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 33: OWASP API3 Excessive Data & Stack Trace Profiler
+    // -------------------------------------------------------------
+    const schemaProfilerReport = SensitiveSchemaProfiler.profile(sessionSnapshot);
+    if (Array.isArray(schemaProfilerReport.findings)) {
+      schemaProfilerReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : 5,
+          scoreExplanation: `API schema exposure: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 34: Masked Page Metadata & HTML Comment Hygiene
+    // -------------------------------------------------------------
+    const pageMetadataReport = PageMetadataAuditor.audit(sessionSnapshot);
+    if (Array.isArray(pageMetadataReport.findings)) {
+      pageMetadataReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 3,
+          scoreExplanation: `Metadata exposure: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 35: CSRF & State-Changing Request Hygiene (CWE-352)
+    // -------------------------------------------------------------
+    const csrfReport = CsrfHygieneAuditor.audit(sessionSnapshot, rawCookies);
+    if (Array.isArray(csrfReport.findings)) {
+      csrfReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 10 : 5,
+          scoreExplanation: `CSRF hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 36: Open Redirect, Tabnabbing & DOM Clobbering
+    // -------------------------------------------------------------
+    const domNavReport = DomNavigationAuditor.audit(sessionSnapshot);
+    if (Array.isArray(domNavReport.findings)) {
+      domNavReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : (f.severity === 'MEDIUM' ? 4 : 1),
+          scoreExplanation: `DOM/navigation risk: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 37: Client-Side AI / LLM Prompt & Output Surface
+    // -------------------------------------------------------------
+    const aiSurfaceReport = AiSurfaceAuditor.audit(sessionSnapshot);
+    if (Array.isArray(aiSurfaceReport.findings)) {
+      aiSurfaceReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 4,
+          scoreExplanation: `AI integration surface: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 38: SSRF & Internal URL Parameter Surface (CWE-918)
+    // -------------------------------------------------------------
+    const ssrfReport = SsrfSinkAuditor.audit(sessionSnapshot);
+    if (Array.isArray(ssrfReport.findings)) {
+      ssrfReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : (f.severity === 'HIGH' ? 10 : 4),
+          scoreExplanation: `SSRF surface: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 39: Client Template Injection & Upload Hygiene
+    // -------------------------------------------------------------
+    const templateUploadReport = TemplateUploadAuditor.audit(sessionSnapshot);
+    if (Array.isArray(templateUploadReport.findings)) {
+      templateUploadReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: true,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 8 : 3,
+          scoreExplanation: `Template/Upload hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
+    // -------------------------------------------------------------
+    const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
+    const graphqlRequests = [
+      ...requests,
+      ...((runtime.apis || []).map(a => ({ ...a, postData: a.postData || a.body })))
+    ];
+    const graphqlReport = GraphqlHarvester.harvest(graphqlRequests);
+    const graphqlSecFindings = GraphqlHarvester.auditSecurity(graphqlReport, mainUrl);
+    if (Array.isArray(graphqlSecFindings)) {
+      graphqlReport.securityFindings = graphqlSecFindings;
+      graphqlSecFindings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: 4,
+          scoreExplanation: `GraphQL exposure: ${f.title}`
+        });
+      });
+    }
 
     // -------------------------------------------------------------
     // TOTAL SCORE & GRADE RESOLUTION (Documented Scoring Model)
@@ -461,11 +995,11 @@ export class SecurityAnalyzer {
 
     const baselineSummary = {
       isHttps,
-      cspActive: !!(headerReport && headerReport.csp && headerReport.csp.present),
-      hstsActive: !!(headerReport && headerReport.hsts && headerReport.hsts.present),
+      cspActive: !!(headerReport && headerReport.csp && (headerReport.csp.present || headerReport.csp.raw)),
+      hstsActive: !!(headerReport && headerReport.hsts && (headerReport.hsts.present || headerReport.hsts.raw)),
       clickjackingProtected: !!(headerReport && headerReport.clickjacking && headerReport.clickjacking.protected),
-      nosniffActive: !!(headerReport && headerReport.xcto && headerReport.xcto.present),
-      referrerPolicyActive: headerReport && headerReport.referrerPolicy ? headerReport.referrerPolicy.policy : null
+      nosniffActive: !!(headerReport && ((headerReport.xcto && headerReport.xcto.present) || (headerReport.xContentTypeOptions && headerReport.xContentTypeOptions.raw))),
+      referrerPolicyActive: (headerReport && headerReport.referrerPolicy && (headerReport.referrerPolicy.policy || headerReport.referrerPolicy.raw)) || null
     };
 
     // Standardized finding formatting conforming strictly to the 7-property contract:
@@ -503,7 +1037,8 @@ export class SecurityAnalyzer {
         scoreDeduction: deduction,
         scoreExplanation: f.scoreExplanation || `Deducted ${deduction} points from security posture score for ${f.title || id}.`,
         resourceScope: f.resourceScope || (f.isMainDocument ? 'MAIN_DOCUMENT' : 'SUBRESOURCE'),
-        partyScope: f.partyScope || (f.isFirstParty ? 'FIRST_PARTY' : 'THIRD_PARTY')
+        partyScope: f.partyScope || (f.isFirstParty ? 'FIRST_PARTY' : 'THIRD_PARTY'),
+        blueprint: RemediationBlueprint.build({ ...f, id, severity: sev, explanation, remediation })
       };
     });
 
@@ -511,7 +1046,21 @@ export class SecurityAnalyzer {
     const potentialFindings = standardizedFindings.filter(f => f.findingType === 'POTENTIAL' || f.isControlMissing);
     const informationalFindings = standardizedFindings.filter(f => f.severity === 'INFO' || f.findingType === 'INFORMATIONAL');
 
-    return {
+    // -------------------------------------------------------------
+    // EVIDENCE CORRELATION & ATTACK PATH GRAPH
+    // -------------------------------------------------------------
+    const correlationReport = EvidenceCorrelator.correlate(standardizedFindings, {
+      endpoints: endpointReport.endpoints,
+      parameters: paramReport.parameters,
+      csp: cspReport
+    });
+
+    // -------------------------------------------------------------
+    // SARIF 2.1.0 COMPLIANT EXPORT
+    // -------------------------------------------------------------
+    const sarifReport = SarifGenerator.generate(standardizedFindings, { targetUrl: mainUrl });
+
+    const resultReport = {
       state,
       assessmentState: state,
       score: boundedScore,
@@ -547,6 +1096,46 @@ export class SecurityAnalyzer {
       tokens: jwtReport.tokens,
       sourceTree,
       dependencies: dependencyFindings,
+      mediaExposure: mediaReport,
+      exposedDocuments: mediaReport.exposedDocuments,
+      presignedUrls: mediaReport.presignedUrls,
+      parameters: paramReport.parameters,
+      parameterMatrix: paramReport.matrix,
+      parameterStats: paramReport.stats,
+      domSinks: paramReport.domSinks,
+      cspAnalysis: cspReport,
+      domXss: { flows: xssFlows, findings: domXssFindings },
+      postMessage: postMessageReport,
+      openApi: openApiReport,
+      graphql: graphqlReport,
+      sri: sriReport,
+      websocketInspector: wsReport,
+      storageAudit: storageTokenReport,
+      isolationMatrix: isolationReport,
+      idorStudio: idorReport,
+      fraudShield: fraudReport,
+      jsAstAudit: jsAstReport,
+      oauthAudit: oauthReport,
+      swCacheAudit: swCacheReport,
+      hydrationAudit: hydrationReport,
+      cloudAssets: cloudReport,
+      clickCausalChains: clickCausalReport,
+      fingerprinting: fingerprintingReport,
+      mediaHygiene: mediaHygieneReport,
+      prototypePollution: protoReport,
+      schemaProfiler: schemaProfilerReport,
+      pageMetadata: pageMetadataReport,
+      csrfAudit: csrfReport,
+      domNavigation: domNavReport,
+      aiSurface: aiSurfaceReport,
+      ssrfSurface: ssrfReport,
+      templateUpload: templateUploadReport,
+      endpoints: endpointReport.endpoints,
+      endpointStats: endpointReport.stats,
+      sessionAnalysis: { cookies: sessionCookieAudit, urlSessionFindings },
+      correlated: correlationReport,
+      attackPaths: correlationReport.attackPaths,
+      sarif: sarifReport,
       findings: standardizedFindings,
       findingStats: {
         confirmedCount: confirmedFindings.length,
@@ -556,6 +1145,11 @@ export class SecurityAnalyzer {
       },
       totalFindings: standardizedFindings.length
     };
+    resultReport.auditFlow = AuditFlowTracker.evaluate(resultReport);
+    resultReport.hardeningPack = HardeningPackGenerator.generate(resultReport, detectedTechs);
+    resultReport.blastRadius = BlastRadiusCalculator.calculate(resultReport, sessionSnapshot, rawCookies);
+    resultReport.compliance = ComplianceMatrix.evaluate(resultReport);
+    return resultReport;
   }
 
   static _createInsufficientReport() {
@@ -604,6 +1198,50 @@ export class SecurityAnalyzer {
       tokens: [],
       sourceTree: null,
       dependencies: [],
+      mediaExposure: { exposedDocuments: [], presignedUrls: [], findings: [], stats: { totalDocuments: 0, totalPresigned: 0, longLivedCount: 0, expiredCount: 0 } },
+      exposedDocuments: [],
+      presignedUrls: [],
+      parameters: [],
+      parameterMatrix: {},
+      parameterStats: { total: 0, idorCount: 0, ssrfCount: 0, authCount: 0, debugCount: 0, domSinkCount: 0 },
+      domSinks: [],
+      cspAnalysis: { hasPolicy: false, isEnforced: false, policyCount: 0, policies: [], findings: [], resilienceScore: 0 },
+      domXss: { flows: [], findings: [] },
+      postMessage: { findings: [], listeners: [], dispatches: [], iframes: [], stats: { listenersCount: 0, dispatchesCount: 0, wildcardCount: 0, iframesCount: 0 } },
+      openApi: { spec: { paths: {} }, yaml: '', stats: { endpointCount: 0, operationCount: 0, host: '-' } },
+      graphql: { operations: [], stats: { totalOperations: 0, queryCount: 0, mutationCount: 0 } },
+      sri: { auditedResources: [], findings: [], stats: { total: 0, thirdPartyCount: 0, missingSriThirdPartyCount: 0 } },
+      websocketInspector: { sockets: [], findings: [], stats: { total: 0, encryptedCount: 0, unencryptedCount: 0 } },
+      storageAudit: { tokens: [], storageKeys: [], findings: [] },
+      isolationMatrix: { isolation: {}, corsPolicies: [], findings: [] },
+      idorStudio: { candidateEndpoints: [], stats: { totalCandidates: 0, mutatingCount: 0, sequentialIdCount: 0, highRiskCount: 0 }, findings: [], diffMatrix: [] },
+      fraudShield: { riskLevel: 'SAFE', riskScore: 0, alerts: [], findings: [], stats: { alertsCount: 0, formsInspected: 0 } },
+      jsAstAudit: { obfuscationHits: [], hiddenRoutes: [], featureFlags: [], findings: [], stats: { scriptsAudited: 0, obfuscationCount: 0, hiddenRoutesCount: 0, featureFlagsCount: 0 } },
+      oauthAudit: { flows: [], findings: [], stats: { flowsObserved: 0, missingPkceCount: 0, missingStateCount: 0, implicitLeakCount: 0 } },
+      swCacheAudit: { serviceWorkers: [], cacheDiscrepancies: [], findings: [], stats: { serviceWorkersCount: 0, cacheDiscrepanciesCount: 0, cacheDeceptionRiskCount: 0 } },
+      hydrationAudit: { leakedPaths: [], findings: [], stats: { storesInspected: 0, totalLeaks: 0 } },
+      cloudAssets: { cloudBuckets: [], subdomains: [], webhooks: [], findings: [], stats: { bucketsCount: 0, subdomainsCount: 0, webhooksCount: 0 } },
+      clickCausalChains: { chains: [], stats: { interactionsCount: 0, causalChainsCount: 0, correlatedApisCount: 0 } },
+      fingerprinting: { riskLevel: 'NONE', score: 0, vectorsDetected: [], callCount: 0, findings: [] },
+      mediaHygiene: { hygieneIssues: [], findings: [], stats: { issuesCount: 0, cacheExposureCount: 0, hotlinkRiskCount: 0, longTtlCount: 0, clientEntitlementCount: 0 } },
+      prototypePollution: { urlVectors: [], mergeSinks: [], pollutedKeys: [], findings: [], stats: { urlVectorsCount: 0, mergeSinksCount: 0, pollutedKeysCount: 0 } },
+      schemaProfiler: { excessiveExposures: [], stackTraces: [], graphqlHints: [], findings: [], stats: { responsesInspected: 0, excessiveExposureCount: 0, stackTraceCount: 0, graphqlHintsCount: 0 } },
+      pageMetadata: { publicAttribution: [], commentLeaks: [], adminMetadataLeaks: [], findings: [], stats: { publicAuthorsCount: 0, commentLeaksCount: 0, adminExposureCount: 0 } },
+      csrfAudit: { vulnerableForms: [], unprotectedMutations: [], weakSessionCookies: [], findings: [], stats: { formsAudited: 0, vulnerableFormsCount: 0, unprotectedMutationsCount: 0, weakSessionCookiesCount: 0 } },
+      domNavigation: { tabnabbingLinks: [], clobberCandidates: [], redirectVectors: [], findings: [], stats: { tabnabbingCount: 0, clobberCount: 0, redirectVectorsCount: 0 } },
+      aiSurface: { directProviderCalls: [], exposedPrompts: [], unsanitizedSinks: [], findings: [], stats: { directCallsCount: 0, exposedPromptsCount: 0, unsanitizedSinksCount: 0 } },
+      ssrfSurface: { internalTargets: [], proxySurfaces: [], findings: [], stats: { internalTargetsCount: 0, proxySurfacesCount: 0 } },
+      templateUpload: { templateSinks: [], cstiSurfaces: [], uploadRisks: [], findings: [], stats: { templateSinksCount: 0, cstiSurfacesCount: 0, uploadRisksCount: 0 } },
+      hardeningPack: { platform: 'Nginx', filename: 'underweb-security-headers.conf', language: 'nginx', missingControls: [], content: '' },
+      blastRadius: { blastScore: 0, riskTier: 'CONTAINED', cspWeakOrMissing: false, counts: { exposedCookies: 0, exposedStorageSecrets: 0, readableJwtsCount: 0, exposedHydrationSecrets: 0, exposedHydrationPii: 0, reachableMutations: 0 }, impactBullets: [] },
+      compliance: { controls: [], passCount: 0, failCount: 0, compliancePercent: 0 },
+      auditFlow: { stages: [], stats: { totalStages: 7, weakStagesCount: 0, cleanStagesCount: 7 } },
+      endpoints: [],
+      endpointStats: { total: 0, restCount: 0, graphqlCount: 0, websocketCount: 0, staticCount: 0 },
+      sessionAnalysis: { cookies: { findings: [], stats: {} }, urlSessionFindings: [] },
+      correlated: { findings: [], deduplicatedCount: 0, attackPaths: [] },
+      attackPaths: [],
+      sarif: { $schema: '', version: '2.1.0', runs: [] },
       findings: [],
       findingStats: { confirmedCount: 0, potentialCount: 0, infoCount: 0, unknownCount: 0 },
       totalFindings: 0

@@ -21,7 +21,13 @@ import { TrackerDetector } from '../../privacy/tracker-detector.js';
 import { PrivacyAnalyzer } from '../../privacy/privacy-analyzer.js';
 import { SecurityAnalyzer } from '../../security/security-analyzer.js';
 import { BountyReportBuilder } from '../../security/bounty-report-builder.js';
+import { BountyReportGenerator } from '../../security/bounty-report-generator.js';
 import { SourceTreeReconstructor } from '../../security/source-tree-reconstructor.js';
+import { IdorDiffStudio } from '../../security/idor-diff-studio.js';
+import { HardeningPackGenerator } from '../../security/hardening-pack-generator.js';
+import { SessionDiffEngine } from '../../security/session-diff-engine.js';
+import { DnsSpoofAuditor } from '../../infrastructure/dns-spoof-auditor.js';
+import { ComplianceMatrix } from '../../security/compliance-matrix.js';
 import { KNOWLEDGE_BASE } from '../../../data/providers.js';
 import { StorageManager } from '../../storage/indexeddb.js';
 import { TimeUtils } from '../../utils/time-utils.js';
@@ -35,6 +41,8 @@ let currentBountySarifObj = null;
 let currentSourceTree = null;
 let currentSecurityReport = null;
 let currentRoutesList = [];
+let currentActiveBountyFinding = null;
+let currentBountyPlatform = 'hackerone';
 let graphRenderer = null;
 let activeGraph = null;
 let detectedTechs = [];
@@ -119,10 +127,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     currentTabId = parseInt(tabIdParam, 10);
   } else if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.query) {
     try {
-      // Find the most recent active web tab in the current window (skip extension pages)
+      // Pick the most recently accessed active web tab in the current window
       const tabs = await chrome.tabs.query({ currentWindow: true });
-      const webTab = tabs.find(t => t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')));
-      if (webTab) currentTabId = webTab.id;
+      const webTabs = tabs
+        .filter(t => t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')))
+        .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+      if (webTabs.length > 0) currentTabId = webTabs[0].id;
     } catch {}
   }
 
@@ -145,8 +155,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 4. Setup Event Listeners
   setupActions();
 
-  // 5. Initial Data Load
+  // 5. Initial Data Load & Live Tab Sync
   await loadSessionData();
+  startLiveSessionSync();
 });
 
 function setupNavigation() {
@@ -287,6 +298,39 @@ function setupActions() {
     if (graphRenderer) graphRenderer.zoomOut();
   });
 
+  // Panel 04 Interactive Hardening Pack Simulator Toggle
+  let hardeningSimActive = false;
+  addListener('btnSimulateHardening', 'click', () => {
+    const overlay = document.getElementById('graphHardeningOverlay');
+    const btn = document.getElementById('btnSimulateHardening');
+    if (!overlay || !currentSecurityReport) return;
+    hardeningSimActive = !hardeningSimActive;
+    if (btn) btn.textContent = hardeningSimActive ? 'Exit Simulation' : 'Simulate Hardening';
+
+    if (!hardeningSimActive) {
+      overlay.style.display = 'none';
+      return;
+    }
+
+    const sec = currentSecurityReport;
+    const pack = sec.hardeningPack || { missingControls: [] };
+    const blast = sec.blastRadius || { counts: {} };
+    const attackCount = (sec.attackPaths || []).length;
+    const mitigatedControls = pack.missingControls && pack.missingControls.length ? pack.missingControls.join(', ') : 'Baseline Controls Active';
+    overlay.style.display = 'block';
+    overlay.innerHTML = `
+      <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+        <span class="card-title" style="color:#10b981;">Hardening Pack Simulation Active (${escapeHtml(pack.platform || 'Nginx')})</span>
+        <span class="badge badge-emerald">Score Projected: 90+ / Grade A</span>
+      </div>
+      <div style="padding:10px 14px; font-size:12px; line-height:1.5;">
+        <div><strong>Mitigated Controls:</strong> <code>${escapeHtml(mitigatedControls)}</code></div>
+        <div><strong>Attack Paths Mitigated:</strong> ${attackCount} topology edge risks mitigated via strict CSP, COOP/COEP, HSTS, and X-Frame-Options.</div>
+        <div><strong>Blast-Radius Projection:</strong> ${blast.counts?.exposedCookies || 0} unprotected cookie exposure(s) &rarr; isolated when HttpOnly + Strict CSP enforced.</div>
+      </div>
+    `;
+  });
+
   // Drawer close
   addListener('closeDrawerBtn', 'click', () => {
     const drawer = document.getElementById('nodeInspectorDrawer');
@@ -344,6 +388,38 @@ function setupActions() {
     const sarifJson = JSON.stringify(currentBountySarifObj, null, 2);
     const filename = `underweb-bounty-${currentSession?.primaryDomain || 'report'}.sarif`;
     downloadBlob(sarifJson, filename, 'application/json');
+  });
+
+  // Platform Switcher in Bug Bounty Modal
+  addListener('btnPlatformH1', 'click', () => {
+    currentBountyPlatform = 'hackerone';
+    updateBountyModalContent();
+  });
+
+  addListener('btnPlatformBC', 'click', () => {
+    currentBountyPlatform = 'bugcrowd';
+    updateBountyModalContent();
+  });
+
+  addListener('btnPlatformIntigriti', 'click', () => {
+    currentBountyPlatform = 'intigriti';
+    updateBountyModalContent();
+  });
+
+  // Bug Bounty Dossier Export Controls
+  addListener('btnGenerateAllHackerOne', 'click', () => {
+    currentActiveBountyFinding = null;
+    openBountyModalForFinding(null, 'hackerone');
+  });
+
+  addListener('btnGenerateAllBugcrowd', 'click', () => {
+    currentActiveBountyFinding = null;
+    openBountyModalForFinding(null, 'bugcrowd');
+  });
+
+  addListener('btnGenerateAllIntigriti', 'click', () => {
+    currentActiveBountyFinding = null;
+    openBountyModalForFinding(null, 'intigriti');
   });
 
   // Bug Bounty Reconnaissance Report Dossier
@@ -472,24 +548,56 @@ function setupActions() {
   addListener('exportMdBtn', 'click', exportMarkdown);
   addListener('exportCsvBtn', 'click', exportCsv);
   addListener('exportDropdownBtn', 'click', exportMarkdown);
+  const handleDossierExport = () => {
+    const rep = currentSecurityReport || SecurityAnalyzer.analyze(currentSession || createEmptySession(0), []);
+    const htmlDoc = ComplianceMatrix.exportHtmlDossier(rep, detectedTechs);
+    triggerDownload(htmlDoc, `underweb-security-dossier-${currentSession?.primaryDomain || 'report'}.html`, 'text/html');
+  };
+  addListener('btnExportHtmlDossier', 'click', handleDossierExport);
+  addListener('btnExportComplianceDossier', 'click', handleDossierExport);
+}
+
+let lastSyncedSignature = '';
+let liveSyncStarted = false;
+
+function computeSessionSignature(s) {
+  if (!s) return '';
+  const reqLen = (s.stats && s.stats.totalRequests) || (s.requests ? s.requests.length : 0);
+  const apiLen = (s.runtime && s.runtime.apis ? s.runtime.apis.length : 0);
+  const hdrLen = s.security && s.security.headers ? Object.keys(s.security.headers).length : 0;
+  const fetchedLen = (s.runtime && s.runtime.fetchedScripts ? s.runtime.fetchedScripts.length : 0);
+  return `${s.url || ''}|${reqLen}|${apiLen}|${hdrLen}|${fetchedLen}|${s.lastActiveTime || 0}`;
+}
+
+function startLiveSessionSync() {
+  if (liveSyncStarted || typeof chrome === 'undefined' || !chrome.runtime || !currentTabId) return;
+  liveSyncStarted = true;
+
+  const isWebPlayground = !chrome.tabs || (new URLSearchParams(window.location.search)).has('demo');
+  if (isWebPlayground) return;
+
+  setInterval(async () => {
+    if (!currentTabId || !chrome.runtime?.sendMessage) return;
+    try {
+      const res = await chrome.runtime.sendMessage({ action: 'GET_TAB_SESSION', tabId: currentTabId });
+      if (res && res.success && res.data) {
+        const nextSig = computeSessionSignature(res.data);
+        if (nextSig !== lastSyncedSignature) {
+          lastSyncedSignature = nextSig;
+          currentSession = res.data;
+          renderCurrentSession();
+        }
+      }
+    } catch {}
+  }, 3000);
 }
 
 async function loadSessionData() {
   try {
     let sessionData = null;
 
-    // 1. Direct read from chrome.storage.session (survives service worker sleep/wake)
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session && currentTabId) {
-      try {
-        const stored = await chrome.storage.session.get([`session_${currentTabId}`]);
-        if (stored && stored[`session_${currentTabId}`]) {
-          sessionData = stored[`session_${currentTabId}`];
-        }
-      } catch {}
-    }
-
-    // 2. Query Background Service Worker via message
-    if (!sessionData && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage && currentTabId) {
+    // 1. Query Background Service Worker first for full unclipped in-memory session
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage && currentTabId) {
       try {
         const res = await chrome.runtime.sendMessage({
           action: 'GET_TAB_SESSION',
@@ -501,6 +609,33 @@ async function loadSessionData() {
       } catch (err) {
         console.warn('Background service query:', err);
       }
+    }
+
+    // 2. Fallback read from compact chrome.storage.session
+    if (!sessionData && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session && currentTabId) {
+      try {
+        const stored = await chrome.storage.session.get([`session_${currentTabId}`]);
+        if (stored && stored[`session_${currentTabId}`]) {
+          sessionData = stored[`session_${currentTabId}`];
+        }
+      } catch {}
+    }
+
+    // 2b. Trigger passive DOM + MAIN-world analyzer rescan if scripts/domMetrics missing
+    if (
+      typeof chrome !== 'undefined' &&
+      chrome.runtime &&
+      chrome.runtime.sendMessage &&
+      currentTabId &&
+      sessionData?.url?.startsWith('http') &&
+      (!sessionData.runtime || !sessionData.runtime.domMetrics || !Array.isArray(sessionData.runtime.domMetrics.scripts))
+    ) {
+      try {
+        const rescan = await chrome.runtime.sendMessage({ action: 'RESCAN_ACTIVE_TAB', tabId: currentTabId });
+        if (rescan && res.success && res.data) {
+          sessionData = rescan.data;
+        }
+      } catch {}
     }
 
     // 3. If no session recorded yet, query Chrome tab for real URL and title
@@ -545,6 +680,7 @@ async function loadSessionData() {
     }
 
     currentSession = sessionData;
+    lastSyncedSignature = computeSessionSignature(sessionData);
     renderCurrentSession();
   } catch (err) {
     console.error('Error loading session data:', err);
@@ -669,7 +805,7 @@ function renderCurrentSession() {
   // 13. Render Learn
   renderLearnTab();
 
-  // 14. Save snapshot in local IndexedDB
+  // 14. Save snapshot in local IndexedDB (Panels 05-17 render inside handleCookies -> renderSecurityTab once cookie-enriched SecurityAnalyzer completes)
   StorageManager.saveSession(currentSession);
   renderHistoryTab();
 
@@ -991,9 +1127,83 @@ function renderSecurityTab(cookies) {
     }).join('');
   }
 
-  // 5. Overview Tab Grade
+  // 5. Overview Tab Grade, Audit Flow & Fraud Shield
   const ovGrade = document.getElementById('ovSecurityGrade');
   if (ovGrade) ovGrade.textContent = sec.grade;
+
+  const ovWeak = document.getElementById('ovWeakStages');
+  if (ovWeak && sec.auditFlow && sec.auditFlow.stats) {
+    ovWeak.textContent = `${sec.auditFlow.stats.weakStagesCount || 0} / 7 Weak`;
+  }
+
+  const ovFraud = document.getElementById('ovFraudRisk');
+  if (ovFraud) {
+    const level = (sec.fraudShield && sec.fraudShield.riskLevel) || 'SAFE';
+    ovFraud.textContent = level;
+    ovFraud.style.color = (level === 'CRITICAL' || level === 'HIGH') ? '#ef4444' : '';
+  }
+
+  // 5b. Overview Partial Header Banner & Top Live Risks Triage Card
+  const partialBanner = document.getElementById('ovPartialBanner');
+  const btnOvReload = document.getElementById('btnOvReloadTab');
+  if (partialBanner) {
+    const showPartial = !!(currentSession && currentSession.url && currentSession.url.startsWith('http') && sec.assessmentState !== 'ASSESSED' && typeof chrome !== 'undefined' && chrome.tabs);
+    partialBanner.style.display = showPartial ? 'block' : 'none';
+  }
+  if (btnOvReload) {
+    btnOvReload.onclick = async () => {
+      if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.reload && currentTabId) {
+        btnOvReload.disabled = true;
+        btnOvReload.textContent = 'Reloading...';
+        try { await chrome.tabs.reload(currentTabId); } catch {}
+        setTimeout(() => {
+          btnOvReload.disabled = false;
+          btnOvReload.textContent = 'Reload Target Tab & Capture Headers';
+          loadSessionData();
+        }, 1200);
+      }
+    };
+  }
+
+  const ovTopBadge = document.getElementById('ovTopRisksBadge');
+  const ovTopList = document.getElementById('ovTopRisksList');
+  const sevRankOv = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
+  const actionableTop = [...(sec.findings || [])]
+    .filter(f => f.severity !== 'INFO')
+    .sort((a, b) => (sevRankOv[a.severity] ?? 9) - (sevRankOv[b.severity] ?? 9))
+    .slice(0, 6);
+
+  if (ovTopBadge) {
+    ovTopBadge.textContent = `${actionableTop.length} Priority Issue${actionableTop.length === 1 ? '' : 's'}`;
+    ovTopBadge.className = `badge ${actionableTop.some(f => f.severity === 'CRITICAL' || f.severity === 'HIGH') ? 'badge-rose' : (actionableTop.length > 0 ? 'badge-amber' : 'badge-emerald')}`;
+  }
+  if (ovTopList) {
+    if (actionableTop.length === 0) {
+      ovTopList.textContent = sec.assessmentState === 'ASSESSED'
+        ? 'No critical, high, or medium findings detected on this page.'
+        : 'Awaiting target telemetry — reload the target tab or browse its routes to evaluate live findings.';
+    } else {
+      ovTopList.innerHTML = '';
+      actionableTop.forEach(f => {
+        const card = document.createElement('div');
+        card.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; background:var(--bg-muted); cursor:pointer;';
+        const cls = (f.severity === 'CRITICAL' || f.severity === 'HIGH') ? 'badge-rose' : (f.severity === 'MEDIUM' ? 'badge-amber' : 'badge-cyan');
+        const weakHint = (f.blueprint && f.blueprint.weakSection) || f.parameter || f.affectedUrl || '';
+        card.innerHTML = `
+          <div style="min-width:0; flex:1;">
+            <div style="font-weight:600; color:var(--text-primary);">${escapeHtml(f.title)}</div>
+            <div style="font-size:11px; color:var(--text-secondary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(weakHint)}</div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+            ${f.cwe ? `<span class="badge badge-slate" style="font-size:10px;">${escapeHtml(f.cwe)}</span>` : ''}
+            <span class="badge ${cls}">${escapeHtml(f.severity)}</span>
+          </div>
+        `;
+        card.addEventListener('click', () => showFindingModal(f));
+        ovTopList.appendChild(card);
+      });
+    }
+  }
 
   // 6. Telemetry State Badge
   const stateBadge = document.getElementById('securityTelemetryStateBadge');
@@ -1042,7 +1252,225 @@ function renderSecurityTab(cookies) {
     findingsBadge.className = `badge ${sec.findings.length === 0 ? 'badge-emerald' : 'badge-neutral'}`;
   }
 
-  // 9. Findings List & Click-to-Inspect
+  // 8b. Render 7-Stage Audit Flow & Cloud/Causal Summary
+  const flowStages = (sec.auditFlow && sec.auditFlow.stages) || [];
+  const flowContainer = document.getElementById('auditFlowContainer');
+  const flowBadge = document.getElementById('auditFlowSummaryBadge');
+  if (flowBadge && sec.auditFlow && sec.auditFlow.stats) {
+    const w = sec.auditFlow.stats.weakStagesCount || 0;
+    flowBadge.textContent = `${w} / 7 Stages Weak`;
+    flowBadge.className = `badge ${w > 0 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+  if (flowContainer) {
+    flowContainer.innerHTML = '';
+    flowStages.forEach(st => {
+      const card = document.createElement('div');
+      card.style.cssText = 'border:1px solid var(--border); border-radius:6px; padding:10px; background:var(--bg-muted); cursor:pointer;';
+      const stCls = st.status === 'CRITICAL_RISK' ? 'badge-rose' : (st.status === 'WEAKNESS_FOUND' ? 'badge-amber' : 'badge-emerald');
+      card.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <strong style="font-size:11.5px;">Stage ${st.stage}: ${escapeHtml(st.name)}</strong>
+          <span class="badge ${stCls}" style="font-size:9.5px;">${escapeHtml(st.status)}</span>
+        </div>
+        <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">${escapeHtml(st.summary)}</div>
+      `;
+      card.addEventListener('click', () => {
+        const navBtn = document.querySelector(`.nav-item[data-tab="${st.tabTarget}"]`);
+        if (navBtn) navBtn.click();
+      });
+      flowContainer.appendChild(card);
+    });
+  }
+
+  const cloudAssets = sec.cloudAssets || { cloudBuckets: [], subdomains: [] };
+  const causal = sec.clickCausalChains || { chains: [] };
+  const cloudCausalBadge = document.getElementById('cloudCausalBadge');
+  const cloudListEl = document.getElementById('cloudAssetsList');
+  const causalListEl = document.getElementById('clickCausalList');
+  if (cloudCausalBadge) {
+    cloudCausalBadge.textContent = `${(cloudAssets.cloudBuckets?.length || 0) + (cloudAssets.subdomains?.length || 0)} Assets / ${causal.chains?.length || 0} Chains`;
+  }
+  if (cloudListEl) {
+    const items = [
+      ...(cloudAssets.cloudBuckets || []).map(b => `<div><span class="badge badge-cyan" style="font-size:9.5px;">${escapeHtml(b.provider)}</span> <code>${escapeHtml(b.url)}</code></div>`),
+      ...(cloudAssets.subdomains || []).slice(0, 20).map(s => `<div><span class="badge badge-slate" style="font-size:9.5px;">SUBDOMAIN</span> <code>${escapeHtml(s)}</code></div>`)
+    ];
+    cloudListEl.innerHTML = items.length ? items.join('') : 'No cloud buckets or subdomains harvested yet.';
+  }
+  if (causalListEl) {
+    const ch = causal.chains || [];
+    causalListEl.innerHTML = ch.length
+      ? ch.map(c => `<div style="margin-bottom:6px;"><strong>${escapeHtml(c.actionLabel)}</strong> <span class="badge badge-amber" style="font-size:9.5px;">${escapeHtml(c.riskTag)}</span><br/>${c.apis.map(a => `<code>${escapeHtml(a.method)} ${escapeHtml(a.url)}</code>`).join('<br/>')}</div>`).join('')
+      : 'No UI-to-API causal chains recorded yet.';
+  }
+
+  // 9. Weakest Links & Exact Fix Blueprints
+  const blueprintsContainer = document.getElementById('fixBlueprintsContainer');
+  const blueprintsBadge = document.getElementById('fixBlueprintsBadge');
+  const sevOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
+  const prioritized = [...(sec.findings || [])]
+    .filter(f => f.blueprint)
+    .sort((a, b) => (sevOrder[a.severity] ?? 9) - (sevOrder[b.severity] ?? 9))
+    .slice(0, 8);
+
+  if (blueprintsBadge) {
+    blueprintsBadge.textContent = `${prioritized.length} Blueprint${prioritized.length === 1 ? '' : 's'}`;
+    blueprintsBadge.className = `badge ${prioritized.length === 0 ? 'badge-emerald' : 'badge-amber'}`;
+  }
+
+  if (blueprintsContainer) {
+    if (prioritized.length === 0) {
+      blueprintsContainer.innerHTML = '<div class="empty-state" style="padding: 16px;">No actionable weakness blueprints required for this session.</div>';
+    } else {
+      blueprintsContainer.innerHTML = '';
+      prioritized.forEach(f => {
+        const bp = f.blueprint;
+        const box = document.createElement('div');
+        box.style.cssText = 'border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; background: var(--bg-muted);';
+        const sevCls = (f.severity === 'CRITICAL' || f.severity === 'HIGH') ? 'badge-rose' : (f.severity === 'MEDIUM' ? 'badge-amber' : 'badge-cyan');
+        box.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:12.5px; color:var(--text-primary);">${escapeHtml(f.title)}</strong>
+            <span class="badge ${sevCls}">${escapeHtml(f.severity)}</span>
+          </div>
+          <div style="font-size:11.5px; margin-top:6px;"><strong>Weak Section:</strong> <code style="color:#f59e0b;">${escapeHtml(bp.weakSection)}</code></div>
+          <div style="font-size:11.5px; margin-top:4px; color:var(--text-secondary);"><strong>How Attackers Abuse It:</strong> ${escapeHtml(bp.howHackersAbuse)}</div>
+          <div style="margin-top:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <strong style="font-size:11px; color:#10b981;">Exact Fix (${escapeHtml(bp.fixLanguage || 'patch')}):</strong>
+              <button class="btn btn-outline btn-xs btn-copy-fix" style="font-size:10px; padding:2px 6px;">Copy Fix</button>
+            </div>
+            <pre style="margin:0; padding:8px; border-radius:4px; background:var(--bg-card, #111827); font-size:11px; font-family:monospace; overflow-x:auto; white-space:pre-wrap;">${escapeHtml(bp.exactFix)}</pre>
+          </div>
+        `;
+        const copyBtn = box.querySelector('.btn-copy-fix');
+        if (copyBtn) {
+          copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            navigator.clipboard.writeText(bp.exactFix).then(() => {
+              copyBtn.textContent = 'Copied!';
+              setTimeout(() => { copyBtn.textContent = 'Copy Fix'; }, 1400);
+            });
+          });
+        }
+        blueprintsContainer.appendChild(box);
+      });
+    }
+  }
+
+  // 9b. One-Click Hardening Pack Generator
+  const packPre = document.getElementById('hardeningPackPreview');
+  const packSelect = document.getElementById('hardeningPlatformSelect');
+  const btnCopyPack = document.getElementById('btnCopyHardeningPack');
+  const btnDlPack = document.getElementById('btnDownloadHardeningPack');
+  let activePack = sec.hardeningPack || HardeningPackGenerator.generate(sec, detectedTechs, 'auto');
+
+  const updatePackPreview = () => {
+    const plat = packSelect ? packSelect.value : 'auto';
+    activePack = HardeningPackGenerator.generate(sec, detectedTechs, plat);
+    if (packPre) packPre.textContent = activePack.content || '';
+  };
+  if (packPre) packPre.textContent = activePack.content || '';
+  if (packSelect) {
+    packSelect.onchange = updatePackPreview;
+  }
+  if (btnCopyPack) {
+    btnCopyPack.onclick = () => {
+      navigator.clipboard.writeText(activePack.content || '').then(() => {
+        btnCopyPack.textContent = 'Copied!';
+        setTimeout(() => { btnCopyPack.textContent = 'Copy Config'; }, 1400);
+      });
+    };
+  }
+  if (btnDlPack) {
+    btnDlPack.onclick = () => {
+      triggerDownload(activePack.content || '', activePack.filename || 'security-headers.conf', 'text/plain');
+    };
+  }
+
+  // 9c. Covert Browser Fingerprinting Audit
+  const fp = sec.fingerprinting || { riskLevel: 'NONE', vectorsDetected: [] };
+  const fpBadge = document.getElementById('fpRiskBadge');
+  const fpList = document.getElementById('fpVectorsList');
+  if (fpBadge) {
+    fpBadge.textContent = fp.riskLevel || 'NONE';
+    fpBadge.className = `badge ${fp.riskLevel === 'HIGH' ? 'badge-rose' : (fp.riskLevel === 'MEDIUM' ? 'badge-amber' : 'badge-emerald')}`;
+  }
+  if (fpList) {
+    if (!fp.vectorsDetected || fp.vectorsDetected.length === 0) {
+      fpList.innerHTML = '<span style="color:var(--text-secondary);">No covert Canvas, WebGL GPU, AudioContext, or device enumeration probes detected.</span>';
+    } else {
+      fpList.innerHTML = fp.vectorsDetected.map(v => `<div style="margin-bottom:4px;"><span class="badge badge-amber">${escapeHtml(v.count)}x</span> <strong>${escapeHtml(v.label)}</strong></div>`).join('');
+    }
+  }
+
+  // 9d. Defensive Creator Media-Delivery Hygiene (Redacted)
+  const mh = sec.mediaHygiene || { hygieneIssues: [] };
+  const mhBadge = document.getElementById('mediaHygieneBadge');
+  const mhList = document.getElementById('mediaHygieneList');
+  const mhIssues = mh.hygieneIssues || [];
+  if (mhBadge) {
+    mhBadge.textContent = mhIssues.length > 0 ? `${mhIssues.length} Issue${mhIssues.length > 1 ? 's' : ''}` : 'Clean';
+    mhBadge.className = `badge ${mhIssues.length > 0 ? 'badge-rose' : 'badge-emerald'}`;
+  }
+  if (mhList) {
+    if (mhIssues.length === 0) {
+      mhList.innerHTML = '<span style="color:var(--text-secondary);">No media-delivery caching, hotlink CORS, signed TTL, or client entitlement flaws observed.</span>';
+    } else {
+      mhList.innerHTML = mhIssues.map(iss => `<div style="margin-bottom:6px;"><span class="badge badge-amber" style="font-size:10px;">${escapeHtml(iss.issue)}</span> <code>${escapeHtml(iss.pattern)}</code><div style="font-size:11px; color:var(--text-secondary);">${escapeHtml(iss.detail)}</div></div>`).join('');
+    }
+  }
+
+  // 9e. XSS & Compromise Blast-Radius Calculator
+  const blast = sec.blastRadius || { blastScore: 0, riskTier: 'CONTAINED', impactBullets: [] };
+  const blastBadge = document.getElementById('blastRiskTierBadge');
+  const blastScoreEl = document.getElementById('blastScoreValue');
+  const blastList = document.getElementById('blastImpactsList');
+  if (blastBadge) {
+    blastBadge.textContent = blast.riskTier || 'CONTAINED';
+    blastBadge.className = `badge ${blast.riskTier === 'SEVERE' ? 'badge-rose' : (blast.riskTier === 'ELEVATED' ? 'badge-amber' : (blast.riskTier === 'MODERATE' ? 'badge-cyan' : 'badge-emerald'))}`;
+  }
+  if (blastScoreEl) blastScoreEl.textContent = `${blast.blastScore || 0} / 100`;
+  if (blastList) {
+    blastList.innerHTML = (blast.impactBullets && blast.impactBullets.length > 0)
+      ? `<ul style="margin:0; padding-left:16px;">${blast.impactBullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`
+      : 'Client-side compromise blast radius is contained.';
+  }
+
+  // 9f. Opt-In DNS Spoof (SPF/DMARC/CAA) & CT Log Button
+  const btnDns = document.getElementById('btnRunDnsAudit');
+  if (btnDns) {
+    btnDns.onclick = async () => {
+      const box = document.getElementById('dnsCtResultsBox');
+      const badge = document.getElementById('dnsSpoofStatusBadge');
+      const targetDomain = (currentSession && (currentSession.primaryApex || currentSession.primaryDomain)) || '';
+      if (!targetDomain || targetDomain.includes('local')) {
+        if (box) box.textContent = 'Opt-in public DNS/CT check skipped (local or empty domain).';
+        return;
+      }
+      btnDns.disabled = true;
+      btnDns.textContent = 'Querying...';
+      try {
+        const res = await DnsSpoofAuditor.fetchOptInDnsAndCt(targetDomain);
+        if (badge) {
+          badge.textContent = `Spoof Risk: ${res.emailSpoofRisk}`;
+          badge.className = `badge ${res.emailSpoofRisk === 'HIGH' ? 'badge-rose' : (res.emailSpoofRisk === 'MEDIUM' ? 'badge-amber' : 'badge-emerald')}`;
+        }
+        if (box) {
+          box.innerHTML = `
+            <div><strong>SPF:</strong> <span class="badge badge-slate">${escapeHtml(res.spf.status)}</span> | <strong>DMARC:</strong> <span class="badge badge-slate">${escapeHtml(res.dmarc.policy)}</span> | <strong>CAA:</strong> <span class="badge badge-slate">${res.caa.present ? 'PRESENT' : 'MISSING'}</span></div>
+            <div style="margin-top:6px;"><strong>Certificate Transparency Subdomains Found:</strong> ${res.ctDomains.length}</div>
+            ${res.ctDomains.length ? `<div style="margin-top:4px; font-family:monospace; font-size:10.5px;">${escapeHtml(res.ctDomains.slice(0, 10).join(', '))}${res.ctDomains.length > 10 ? ' ...' : ''}</div>` : ''}
+          `;
+        }
+      } finally {
+        btnDns.disabled = false;
+        btnDns.textContent = 'Run DNS & CT Check';
+      }
+    };
+  }
+
+  // 10. Findings List & Click-to-Inspect
   const findingsList = document.getElementById('securityFindingsList');
   if (findingsList) {
     findingsList.innerHTML = '';
@@ -1061,18 +1489,18 @@ function renderSecurityTab(cookies) {
         item.innerHTML = `
           <div class="finding-header">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span class="finding-title">${f.title}</span>
-              <span class="badge ${sevBadge}">${f.severity}</span>
-              <span class="badge badge-slate" style="font-size: 10px;">${f.category}</span>
+              <span class="finding-title">${escapeHtml(f.title)}</span>
+              <span class="badge ${sevBadge}">${escapeHtml(f.severity)}</span>
+              <span class="badge badge-slate" style="font-size: 10px;">${escapeHtml(f.category)}</span>
               ${f.scoreDeduction > 0 ? `<span class="badge badge-rose" style="font-size: 10px;">-${f.scoreDeduction} pts</span>` : ''}
             </div>
             <span style="font-size: 11px; color: var(--accent); font-family: var(--font-mono);">Inspect &rarr;</span>
           </div>
-          <div class="finding-desc">${f.description}</div>
+          <div class="finding-desc">${escapeHtml(f.description || f.explanation || '')}</div>
           <div style="display: flex; gap: 12px; font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 4px;">
-            <span>Scope: ${f.resourceScope || 'MAIN_DOCUMENT'}</span>
-            <span>Party: ${f.partyScope || 'FIRST_PARTY'}</span>
-            ${f.resourceType ? `<span>Type: ${f.resourceType}</span>` : ''}
+            <span>Scope: ${escapeHtml(f.resourceScope || 'MAIN_DOCUMENT')}</span>
+            <span>Party: ${escapeHtml(f.partyScope || 'FIRST_PARTY')}</span>
+            ${f.resourceType ? `<span>Type: ${escapeHtml(f.resourceType)}</span>` : ''}
           </div>
         `;
         item.addEventListener('click', () => showFindingModal(f));
@@ -1107,7 +1535,9 @@ function renderSecurityTab(cookies) {
   if (bountyBadge) {
     if (sec.leakStats && sec.leakStats.hasLeaks) {
       bountyBadge.className = 'badge badge-rose';
-      bountyBadge.textContent = `${sec.leakStats.total} Leak${sec.leakStats.total > 1 ? 's' : ''} (${sec.leakStats.critical} Critical, ${sec.leakStats.high} High)`;
+      const crit = sec.leakStats.critical ?? sec.leakStats.criticalCount ?? 0;
+      const hi = sec.leakStats.high ?? 0;
+      bountyBadge.textContent = `${sec.leakStats.total} Leak${sec.leakStats.total > 1 ? 's' : ''} (${crit} Critical, ${hi} High)`;
     } else {
       bountyBadge.className = 'badge badge-emerald';
       bountyBadge.textContent = 'Clean — 0 Leaks';
@@ -1218,6 +1648,24 @@ function renderSecurityTab(cookies) {
 
   // 14. Render Source Map Project Tree
   renderSourceTree();
+
+  // 15. Render Bug Bounty Hub
+  renderBugBountyTab(sec);
+
+  // 16. Render Reconnaissance Panels (07 to 17)
+  renderOpenApiTab(sec);
+  renderGraphqlTab(sec);
+  renderSriTab(sec);
+  renderWebSocketTab(sec);
+  renderStorageTab(sec);
+  renderIsolationTab(sec);
+  renderIdorDiffTab(sec);
+  renderFraudShieldTab(sec);
+  renderJsAstTab(sec);
+  renderOAuthTab(sec);
+  renderSwCacheTab(sec);
+  renderComplianceTab(sec);
+  renderDefenseTab(sec);
 }
 
 function filterAndRenderRoutes() {
@@ -1449,33 +1897,316 @@ function renderSourceTree() {
   `;
 }
 
-function showBountyModal(singleLeak, allLeaks) {
+function openBountyModalForFinding(finding, preferredPlatform = 'hackerone') {
+  currentActiveBountyFinding = finding;
+  currentBountyPlatform = preferredPlatform;
+  updateBountyModalContent();
+  const modal = document.getElementById('bountyModal');
+  if (modal) modal.classList.add('active');
+}
+
+function updateBountyModalContent() {
   const modal = document.getElementById('bountyModal');
   const title = document.getElementById('bountyModalTitle');
   const content = document.getElementById('bountyModalContent');
   if (!modal || !content) return;
 
   const targetUrl = currentSession?.url || (currentSession?.primaryDomain ? `https://${currentSession.primaryDomain}` : 'https://underweb.local');
-  const leaksList = singleLeak ? [singleLeak] : (allLeaks || []);
 
-  if (title) {
-    title.textContent = singleLeak
-      ? `Bug Bounty Report: ${singleLeak.title}`
-      : `Bug Bounty Audit (${leaksList.length} Leaks)`;
+  // Update platform buttons state
+  const h1Btn = document.getElementById('btnPlatformH1');
+  const bcBtn = document.getElementById('btnPlatformBC');
+  const intBtn = document.getElementById('btnPlatformIntigriti');
+  if (h1Btn) h1Btn.className = `btn btn-sm ${currentBountyPlatform === 'hackerone' ? 'btn-primary' : 'btn-outline'}`;
+  if (bcBtn) bcBtn.className = `btn btn-sm ${currentBountyPlatform === 'bugcrowd' ? 'btn-primary' : 'btn-outline'}`;
+  if (intBtn) intBtn.className = `btn btn-sm ${currentBountyPlatform === 'intigriti' ? 'btn-primary' : 'btn-outline'}`;
+
+  if (currentActiveBountyFinding) {
+    if (title) title.textContent = `Bug Bounty Report: ${currentActiveBountyFinding.title}`;
+    currentBountyMarkdown = BountyReportGenerator.generateReport(currentActiveBountyFinding, {
+      platform: currentBountyPlatform,
+      targetUrl
+    });
+    currentBountySarifObj = BountyReportBuilder.toSarif([currentActiveBountyFinding], { targetUrl });
+  } else if (currentSecurityReport) {
+    if (title) title.textContent = `Bug Bounty Reconnaissance Dossier (${currentSecurityReport.mainUrl || targetUrl})`;
+    const findings = currentSecurityReport.findings || [];
+    currentBountyMarkdown = findings.map(f => BountyReportGenerator.generateReport(f, {
+      platform: currentBountyPlatform,
+      targetUrl
+    })).join('\n\n---\n\n') || BountyReportBuilder.generateReconReport(currentSecurityReport, { targetUrl });
+    currentBountySarifObj = BountyReportBuilder.toSarif(findings, { targetUrl });
   }
-
-  // Generate HackerOne / Bugcrowd Markdown
-  if (singleLeak) {
-    currentBountyMarkdown = BountyReportBuilder.toMarkdown(singleLeak, { targetUrl });
-  } else {
-    currentBountyMarkdown = leaksList.map(l => BountyReportBuilder.toMarkdown(l, { targetUrl })).join('\n\n---\n\n');
-  }
-
-  // Generate SARIF
-  currentBountySarifObj = BountyReportBuilder.toSarif(leaksList, { targetUrl });
 
   content.textContent = currentBountyMarkdown;
-  modal.classList.add('active');
+}
+
+function showBountyModal(singleLeak, allLeaks) {
+  if (singleLeak) {
+    openBountyModalForFinding(singleLeak, currentBountyPlatform || 'hackerone');
+  } else {
+    currentActiveBountyFinding = null;
+    openBountyModalForFinding(null, currentBountyPlatform || 'hackerone');
+  }
+}
+
+function renderBugBountyTab(sec) {
+  if (!sec) return;
+
+  const targetUrl = currentSession?.url || (currentSession?.primaryDomain ? `https://${currentSession.primaryDomain}` : 'https://underweb.local');
+
+  // 1. Findings Triage with CVSS ratings
+  const triageList = document.getElementById('bountyTriageList');
+  const findingCountBadge = document.getElementById('bountyFindingCountBadge');
+  const triageFindings = (sec.findings || []).filter(f => f.severity !== 'INFO');
+
+  if (findingCountBadge) {
+    findingCountBadge.textContent = `${triageFindings.length} Finding${triageFindings.length === 1 ? '' : 's'}`;
+    findingCountBadge.className = `badge ${triageFindings.length > 0 ? 'badge-rose' : 'badge-emerald'}`;
+  }
+
+  if (triageList) {
+    triageList.innerHTML = '';
+    if (triageFindings.length === 0) {
+      triageList.innerHTML = '<div class="empty-state" style="padding: 16px; font-size: 12px; text-align: center; color: var(--text-secondary);">Zero exploitable security leaks or exposed vulnerabilities observed yet.</div>';
+    } else {
+      triageFindings.forEach(f => {
+        const cvss = BountyReportGenerator.deriveCvssFromFinding(f);
+        const card = document.createElement('div');
+        card.className = 'finding-item';
+        card.style.borderLeft = f.severity === 'CRITICAL' ? '3px solid #f43f5e' : f.severity === 'HIGH' ? '3px solid #fb7185' : '3px solid #f59e0b';
+        card.style.marginBottom = '8px';
+
+        card.innerHTML = `
+          <div class="finding-header" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="finding-title" style="font-weight:700;">${escapeHtml(f.title)}</span>
+                <span class="badge ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'badge-rose' : 'badge-amber'}">${f.severity}</span>
+                <span class="badge badge-slate" style="font-family:monospace; font-size:10.5px;">CVSS: ${cvss.score} (${cvss.severity})</span>
+                ${f.cwe ? `<span class="badge badge-cyan" style="font-size:10px;">${f.cwe}</span>` : ''}
+              </div>
+              <div class="finding-desc" style="margin-top:4px;">${escapeHtml(f.explanation || f.description || '')}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">
+              <button class="btn btn-outline btn-sm btn-copy-poc" style="font-size:11px; padding:3px 8px;">Copy cURL</button>
+              <button class="btn btn-primary btn-sm btn-gen-report" style="font-size:11px; padding:3px 8px;">Report</button>
+            </div>
+          </div>
+          <div style="font-size:10.5px; font-family:var(--font-mono); color:var(--text-secondary); margin-top:6px; display:flex; gap:12px; flex-wrap:wrap;">
+            <span>Vector: <code>${cvss.vector}</code></span>
+            <span>Target: <code>${escapeHtml(f.affectedUrl || targetUrl)}</code></span>
+          </div>
+        `;
+
+        card.querySelector('.btn-copy-poc')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const curl = BountyReportGenerator.generateCurlCommand(f, { targetUrl });
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(curl).then(() => {
+              const btn = card.querySelector('.btn-copy-poc');
+              if (btn) {
+                const orig = btn.textContent;
+                btn.textContent = 'Copied!';
+                setTimeout(() => { btn.textContent = orig; }, 1500);
+              }
+            });
+          }
+        });
+
+        card.querySelector('.btn-gen-report')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openBountyModalForFinding(f);
+        });
+
+        triageList.appendChild(card);
+      });
+    }
+  }
+
+  // 2. Presigned Cloud Storage URLs & Exposed Documents
+  const exposedTbody = document.getElementById('bountyExposedAssetsTbody');
+  const exposedBadge = document.getElementById('bountyExposedAssetsCountBadge');
+  const exposedDocs = sec.exposedDocuments || [];
+  const presigned = sec.presignedUrls || [];
+  const totalAssets = exposedDocs.length + presigned.length;
+
+  if (exposedBadge) {
+    exposedBadge.textContent = `${totalAssets} Asset${totalAssets === 1 ? '' : 's'}`;
+    exposedBadge.className = `badge ${totalAssets > 0 ? 'badge-amber' : 'badge-neutral'}`;
+  }
+
+  if (exposedTbody) {
+    if (totalAssets === 0) {
+      exposedTbody.innerHTML = '<tr><td colspan="5" style="padding: 12px; text-align: center; color: var(--text-secondary);">No presigned cloud URLs or sensitive documents observed in transit.</td></tr>';
+    } else {
+      exposedTbody.innerHTML = '';
+
+      presigned.forEach(p => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const expText = p.expiresAt ? p.expiresAt.toISOString().replace('T', ' ').slice(0, 19) : (p.durationSeconds ? `${p.durationSeconds}s` : 'Unknown');
+        const statusBadge = p.isExpired ? '<span class="badge badge-neutral">Expired</span>' : (p.isLongLived ? '<span class="badge badge-rose">Long-Lived (>7d)</span>' : '<span class="badge badge-emerald">Active</span>');
+
+        tr.innerHTML = `
+          <td style="padding: 8px 12px;"><span class="badge badge-cyan">${escapeHtml(p.providerName || p.provider)}</span></td>
+          <td style="padding: 8px 12px; font-family: monospace; word-break: break-all; max-width: 320px;">${escapeHtml(p.path || p.url)}</td>
+          <td style="padding: 8px 12px; font-family: monospace;">${expText}</td>
+          <td style="padding: 8px 12px; font-family: monospace;">${escapeHtml(p.cacheControl || 'None')}</td>
+          <td style="padding: 8px 12px;">${statusBadge}</td>
+        `;
+        exposedTbody.appendChild(tr);
+      });
+
+      exposedDocs.forEach(d => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        tr.innerHTML = `
+          <td style="padding: 8px 12px;"><span class="badge badge-rose">${escapeHtml(d.extension)} File</span></td>
+          <td style="padding: 8px 12px; font-family: monospace; word-break: break-all; max-width: 320px;">${escapeHtml(d.url)}</td>
+          <td style="padding: 8px 12px; color: var(--text-secondary);">Permanent (Static Web)</td>
+          <td style="padding: 8px 12px; color: var(--text-secondary);">-</td>
+          <td style="padding: 8px 12px;"><span class="badge badge-rose">Exposed</span></td>
+        `;
+        exposedTbody.appendChild(tr);
+      });
+    }
+  }
+
+  // 3. Parameter Attack Surface Matrix
+  const paramTbody = document.getElementById('bountyParamTbody');
+  const paramBadge = document.getElementById('bountyParamCountBadge');
+  const params = sec.parameters || [];
+  const domSinks = sec.domSinks || [];
+  const totalParams = params.length + domSinks.length;
+
+  if (paramBadge) {
+    paramBadge.textContent = `${totalParams} Parameter${totalParams === 1 ? '' : 's'}`;
+    paramBadge.className = `badge ${totalParams > 0 ? 'badge-cyan' : 'badge-neutral'}`;
+  }
+
+  if (paramTbody) {
+    if (totalParams === 0) {
+      paramTbody.innerHTML = '<tr><td colspan="6" style="padding: 12px; text-align: center; color: var(--text-secondary);">No candidate attack surface parameters discovered in requests or forms.</td></tr>';
+    } else {
+      paramTbody.innerHTML = '';
+
+      params.forEach(p => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const catBadgeClass = p.category === 'IDOR_SINK' ? 'badge-rose' : p.category === 'SSRF_REDIRECT' ? 'badge-amber' : p.category === 'AUTH_TOKEN' ? 'badge-rose' : 'badge-cyan';
+
+        tr.innerHTML = `
+          <td style="padding: 8px 12px;"><span class="badge ${catBadgeClass}">${p.category}</span></td>
+          <td style="padding: 8px 12px; font-weight: 700; font-family: monospace;">${escapeHtml(p.name)}</td>
+          <td style="padding: 8px 12px; font-family: monospace; max-width: 200px; word-break: break-all;">${escapeHtml(p.endpoint)}</td>
+          <td style="padding: 8px 12px; font-family: monospace; color: var(--text-secondary);">${escapeHtml(p.value || '-')}</td>
+          <td style="padding: 8px 12px; font-size: 11px;">${escapeHtml(p.source || 'Query String')}</td>
+          <td style="padding: 8px 12px;"><span class="badge badge-slate" style="font-size: 10px;">${p.cwe || 'CWE-200'}</span></td>
+        `;
+        paramTbody.appendChild(tr);
+      });
+
+      domSinks.forEach(s => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        tr.innerHTML = `
+          <td style="padding: 8px 12px;"><span class="badge badge-rose">${s.category}</span></td>
+          <td style="padding: 8px 12px; font-weight: 700; font-family: monospace;">${escapeHtml(s.name)}</td>
+          <td style="padding: 8px 12px; font-family: monospace; max-width: 200px; word-break: break-all;">${escapeHtml(s.endpoint)}</td>
+          <td style="padding: 8px 12px; font-family: monospace; color: var(--text-secondary);">${escapeHtml(s.sinkDetail || '-')}</td>
+          <td style="padding: 8px 12px; font-size: 11px;">${escapeHtml(s.source)}</td>
+          <td style="padding: 8px 12px;"><span class="badge badge-slate" style="font-size: 10px;">${s.cwe}</span></td>
+        `;
+        paramTbody.appendChild(tr);
+      });
+    }
+  }
+
+  // 4. PostMessage & Cross-Window Security Matrix
+  const pmData = sec.postMessage || {};
+  const listeners = pmData.listeners || [];
+  const dispatches = pmData.dispatches || [];
+  const pmIframes = pmData.iframes || [];
+
+  const pmRiskBadge = document.getElementById('postMessageRiskBadge');
+  const pmWildcardBadge = document.getElementById('postMessageWildcardBadge');
+  const pmListenersTbody = document.getElementById('postMessageListenersTbody');
+  const pmDispatchesTbody = document.getElementById('postMessageDispatchesTbody');
+  const pmIframesTbody = document.getElementById('postMessageIframesTbody');
+
+  if (pmRiskBadge) {
+    pmRiskBadge.textContent = `${listeners.length} Listener${listeners.length === 1 ? '' : 's'}`;
+    pmRiskBadge.className = `badge ${listeners.length > 0 ? 'badge-cyan' : 'badge-neutral'}`;
+  }
+
+  const hasWildcard = dispatches.some(d => d.isWildcard);
+  if (pmWildcardBadge) {
+    pmWildcardBadge.style.display = hasWildcard ? 'inline-block' : 'none';
+  }
+
+  if (pmListenersTbody) {
+    if (listeners.length === 0) {
+      pmListenersTbody.innerHTML = '<tr><td colspan="6" style="padding: 10px; text-align: center; color: var(--text-secondary);">No window message listeners observed.</td></tr>';
+    } else {
+      pmListenersTbody.innerHTML = '';
+      listeners.forEach(l => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const originCheckBadge = l.hasOriginCheck ? '<span class="badge badge-emerald">Verified</span>' : '<span class="badge badge-rose">Missing Origin Check</span>';
+        const riskBadge = l.risk === 'CRITICAL' || l.risk === 'HIGH' ? '<span class="badge badge-rose">' + l.risk + '</span>' : (l.risk === 'MEDIUM' ? '<span class="badge badge-amber">MEDIUM</span>' : '<span class="badge badge-emerald">SAFE</span>');
+        const sinksText = l.taintedSinks && l.taintedSinks.length > 0 ? l.taintedSinks.map(s => '<span class="badge badge-rose" style="font-size:10px;">' + escapeHtml(s) + '</span>').join(' ') : '<span style="color:var(--text-secondary); font-size:11px;">None</span>';
+
+        tr.innerHTML = `
+          <td style="padding: 6px 10px; font-weight: 700; font-family: monospace;">${escapeHtml(l.id)}</td>
+          <td style="padding: 6px 10px;">${originCheckBadge}</td>
+          <td style="padding: 6px 10px; font-family: monospace; font-size: 11px;">${escapeHtml(l.originCheckType || 'NONE')}</td>
+          <td style="padding: 6px 10px; font-family: monospace; font-size: 11px; max-width: 280px; word-break: break-all; color: var(--text-secondary);">${escapeHtml(l.snippet || '-')}</td>
+          <td style="padding: 6px 10px;">${sinksText}</td>
+          <td style="padding: 6px 10px;">${riskBadge}</td>
+        `;
+        pmListenersTbody.appendChild(tr);
+      });
+    }
+  }
+
+  if (pmDispatchesTbody) {
+    if (dispatches.length === 0) {
+      pmDispatchesTbody.innerHTML = '<tr><td colspan="3" style="padding: 8px; text-align: center; color: var(--text-secondary);">No outbound postMessage calls recorded.</td></tr>';
+    } else {
+      pmDispatchesTbody.innerHTML = '';
+      dispatches.forEach(d => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const originDisplay = d.isWildcard ? '<span class="badge badge-rose">* (Wildcard)</span>' : `<span class="badge badge-cyan">${escapeHtml(d.targetOrigin)}</span>`;
+        tr.innerHTML = `
+          <td style="padding: 6px 8px;">${originDisplay}</td>
+          <td style="padding: 6px 8px;">${d.isWildcard ? '<span class="badge badge-rose">YES</span>' : '<span class="badge badge-emerald">NO</span>'}</td>
+          <td style="padding: 6px 8px; font-family: monospace; font-size: 10.5px; max-width: 180px; word-break: break-all;">${escapeHtml(d.preview || '-')}</td>
+        `;
+        pmDispatchesTbody.appendChild(tr);
+      });
+    }
+  }
+
+  if (pmIframesTbody) {
+    if (pmIframes.length === 0) {
+      pmIframesTbody.innerHTML = '<tr><td colspan="3" style="padding: 8px; text-align: center; color: var(--text-secondary);">No iframes detected in DOM.</td></tr>';
+    } else {
+      pmIframesTbody.innerHTML = '';
+      pmIframes.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const postureBadge = f.isRisky ? `<span class="badge badge-rose">${escapeHtml(f.reason)}</span>` : '<span class="badge badge-emerald">Isolated</span>';
+        tr.innerHTML = `
+          <td style="padding: 6px 8px; font-family: monospace; font-size: 11px; max-width: 160px; word-break: break-all;">${escapeHtml(f.src)}</td>
+          <td style="padding: 6px 8px; font-family: monospace; font-size: 11px;">${escapeHtml(f.sandboxFlags || 'None')}</td>
+          <td style="padding: 6px 8px;">${postureBadge}</td>
+        `;
+        pmIframesTbody.appendChild(tr);
+      });
+    }
+  }
 }
 
 function showFindingModal(f) {
@@ -1494,44 +2225,57 @@ function showFindingModal(f) {
   body.innerHTML = `
     <div style="display: flex; flex-direction: column; gap: 14px;">
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-        <span class="badge ${sevBadge}" style="font-size: 12px; font-weight: 700; padding: 4px 10px;">${f.severity}</span>
-        <span class="badge badge-slate" style="font-size: 12px; padding: 4px 10px;">Category: ${f.category}</span>
-        <span class="badge badge-cyan" style="font-size: 12px; padding: 4px 10px;">Scope: ${f.resourceScope || 'MAIN_DOCUMENT'}</span>
-        <span class="badge badge-neutral" style="font-size: 12px; padding: 4px 10px;">Party: ${f.partyScope || 'FIRST_PARTY'}</span>
-        <span class="badge ${f.confidence === 'HIGH' ? 'badge-emerald' : 'badge-amber'}" style="font-size: 12px; padding: 4px 10px;">Confidence: ${f.confidence || 'HIGH'}</span>
+        <span class="badge ${sevBadge}" style="font-size: 12px; font-weight: 700; padding: 4px 10px;">${escapeHtml(f.severity)}</span>
+        <span class="badge badge-slate" style="font-size: 12px; padding: 4px 10px;">Category: ${escapeHtml(f.category)}</span>
+        <span class="badge badge-cyan" style="font-size: 12px; padding: 4px 10px;">Scope: ${escapeHtml(f.resourceScope || 'MAIN_DOCUMENT')}</span>
+        <span class="badge badge-neutral" style="font-size: 12px; padding: 4px 10px;">Party: ${escapeHtml(f.partyScope || 'FIRST_PARTY')}</span>
+        <span class="badge ${f.confidence === 'HIGH' ? 'badge-emerald' : 'badge-amber'}" style="font-size: 12px; padding: 4px 10px;">Confidence: ${escapeHtml(f.confidence || 'HIGH')}</span>
         <span class="badge ${f.isConfirmedExploit ? 'badge-rose' : (f.isControlMissing ? 'badge-amber' : 'badge-neutral')}" style="font-size: 12px; padding: 4px 10px;">Type: ${f.isConfirmedExploit ? 'Confirmed Exploit Path' : (f.isControlMissing ? 'Missing Defense Control' : 'Potential Misconfiguration')}</span>
-        ${f.scoreDeduction > 0 ? `<span class="badge badge-rose" style="font-size: 12px; padding: 4px 10px;">Score Impact: -${f.scoreDeduction} pts</span>` : '<span class="badge badge-emerald" style="font-size: 12px; padding: 4px 10px;">No score penalty</span>'}
+        ${f.scoreDeduction > 0 ? `<span class="badge badge-rose" style="font-size: 12px; padding: 4px 10px;">Score Impact: -${escapeHtml(f.scoreDeduction)} pts</span>` : '<span class="badge badge-emerald" style="font-size: 12px; padding: 4px 10px;">No score penalty</span>'}
       </div>
 
       <div>
         <div class="finding-field-label">Affected URL / Resource</div>
-        <div class="finding-field-value">${f.affectedUrl || 'Main Document URL'}</div>
+        <div class="finding-field-value">${escapeHtml(f.affectedUrl || 'Main Document URL')}</div>
       </div>
 
       ${f.resourceType ? `
         <div>
           <div class="finding-field-label">Resource Type</div>
-          <div class="finding-field-value">${f.resourceType}</div>
+          <div class="finding-field-value">${escapeHtml(f.resourceType)}</div>
         </div>
       ` : ''}
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
         <div>
           <div class="finding-field-label">Observed Evidence</div>
-          <div class="finding-field-value" style="color: #f43f5e;">${f.evidence || f.observed || 'None'}</div>
+          <div class="finding-field-value" style="color: #f43f5e;">${escapeHtml(f.evidence || f.observed || 'None')}</div>
         </div>
         <div>
           <div class="finding-field-label">Expected Security Baseline</div>
-          <div class="finding-field-value" style="color: #10b981;">${f.expected || 'Active'}</div>
+          <div class="finding-field-value" style="color: #10b981;">${escapeHtml(f.expected || 'Active')}</div>
         </div>
       </div>
 
       <div>
         <div class="finding-field-label">Technical Details & Risk Assessment</div>
         <div style="font-size: 12.5px; color: var(--text-primary); line-height: 1.5; background: var(--bg-muted); padding: 10px; border-radius: 4px;">
-          ${f.explanation || f.description}
+          ${escapeHtml(f.explanation || f.description || '')}
         </div>
       </div>
+
+      ${f.blueprint ? `
+        <div>
+          <div class="finding-field-label">How Attackers Abuse This Weakness</div>
+          <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.45; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); padding: 10px; border-radius: 4px;">
+            ${escapeHtml(f.blueprint.howHackersAbuse)}
+          </div>
+        </div>
+        <div>
+          <div class="finding-field-label">Exact Solution / Copy-Paste Fix</div>
+          <pre style="margin: 0; font-size: 11px; font-family: monospace; background: var(--bg-muted); padding: 10px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap;">${escapeHtml(f.blueprint.exactFix)}</pre>
+        </div>
+      ` : ''}
 
       ${f.remediation ? `
         <div>
@@ -1633,8 +2377,8 @@ async function renderHistoryTab() {
       sessions.forEach(s => {
         container.innerHTML += `
           <div class="privacy-item" style="margin-bottom: 6px;">
-            <span><strong>${s.primaryDomain}</strong> (${new Date(s.startTime).toLocaleString()})</span>
-            <span class="badge badge-cyan">${s.stats.totalRequests} reqs</span>
+            <span><strong>${escapeHtml(s.primaryDomain)}</strong> (${escapeHtml(new Date(s.startTime).toLocaleString())})</span>
+            <span class="badge badge-cyan">${escapeHtml(s.stats?.totalRequests || 0)} reqs</span>
           </div>
         `;
       });
@@ -1642,31 +2386,48 @@ async function renderHistoryTab() {
   }
 
   const selectB = document.getElementById('compareSelectB');
+  const diffResultEl = document.getElementById('sessionDiffResult');
+  const diffStatusBadge = document.getElementById('historyDiffStatusBadge');
   if (selectB) {
     selectB.innerHTML = '<option value="">Select a previously inspected site...</option>';
     sessions.forEach(s => {
-      selectB.innerHTML += `<option value="${s.id}">${s.primaryDomain} (${new Date(s.startTime).toLocaleTimeString()})</option>`;
+      selectB.innerHTML += `<option value="${escapeHtml(s.id)}">${escapeHtml(s.primaryDomain)} (${escapeHtml(new Date(s.startTime).toLocaleTimeString())})</option>`;
     });
 
-    selectB.addEventListener('change', () => {
-      const selected = sessions.find(s => s.id === parseInt(selectB.value, 10));
+    selectB.onchange = () => {
+      const selected = sessions.find(s => String(s.id) === String(selectB.value));
       const bMetrics = document.getElementById('siteBMetrics');
       if (selected && bMetrics) {
         bMetrics.innerHTML = `
-          <div><strong>Domain:</strong> ${selected.primaryDomain}</div>
-          <div><strong>Requests:</strong> ${selected.stats.totalRequests}</div>
-          <div><strong>3rd Parties:</strong> ${selected.stats.thirdPartyCount}</div>
+          <div><strong>Domain:</strong> ${escapeHtml(selected.primaryDomain)}</div>
+          <div><strong>Requests:</strong> ${escapeHtml(selected.stats?.totalRequests || 0)}</div>
+          <div><strong>3rd Parties:</strong> ${escapeHtml(selected.stats?.thirdPartyCount || 0)}</div>
         `;
+        if (currentSession && diffResultEl) {
+          const diff = SessionDiffEngine.compare(currentSession, selected, currentSecurityReport);
+          if (diffStatusBadge) {
+            diffStatusBadge.textContent = diff.status;
+            diffStatusBadge.className = `badge ${diff.status === 'REGRESSION_DETECTED' ? 'badge-rose' : (diff.status === 'IMPROVED' ? 'badge-emerald' : 'badge-neutral')}`;
+          }
+          const deltaPrefix = diff.scoreDelta > 0 ? '+' : '';
+          diffResultEl.innerHTML = `
+            <div style="padding:12px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border); font-size:12px;">
+              <strong>Posture Comparison:</strong> Grade ${escapeHtml(diff.gradeB)} (${diff.scoreB}) &rarr; Grade ${escapeHtml(diff.gradeA)} (${diff.scoreA})
+              <span class="badge ${diff.scoreDelta < 0 ? 'badge-rose' : 'badge-emerald'}" style="margin-left:6px;">${deltaPrefix}${diff.scoreDelta} pts</span>
+              <span style="margin-left:10px;">New Findings: <strong>${diff.newFindingsCount}</strong> | Resolved: <strong>${diff.resolvedFindingsCount}</strong> | New 3rd-Party Domains: <strong>${diff.newThirdPartyDomains.length}</strong></span>
+            </div>
+          `;
+        }
       }
-    });
+    };
   }
 
   const aMetrics = document.getElementById('siteAMetrics');
   if (aMetrics && currentSession) {
     aMetrics.innerHTML = `
-      <div><strong>Domain:</strong> ${currentSession.primaryDomain}</div>
-      <div><strong>Requests:</strong> ${currentSession.stats.totalRequests}</div>
-      <div><strong>3rd Parties:</strong> ${currentSession.stats.thirdPartyCount}</div>
+      <div><strong>Domain:</strong> ${escapeHtml(currentSession.primaryDomain)}</div>
+      <div><strong>Requests:</strong> ${escapeHtml(currentSession.stats?.totalRequests || 0)}</div>
+      <div><strong>3rd Parties:</strong> ${escapeHtml(currentSession.stats?.thirdPartyCount || 0)}</div>
     `;
   }
 }
@@ -1690,7 +2451,7 @@ function handleNodeSelect(node) {
 
   if (body) {
     body.innerHTML = `
-      <div style="margin-bottom: 8px;"><strong>Node Type:</strong> <span class="badge badge-crimson" style="margin-left: 4px;">${node.type}</span></div>
+      <div style="margin-bottom: 8px;"><strong>Node Type:</strong> <span class="badge badge-rose" style="margin-left: 4px;">${escapeHtml(node.type)}</span></div>
       <div style="margin-bottom: 4px;"><strong>In-Degree:</strong> ${inDeg} (Incoming dependencies)</div>
       <div style="margin-bottom: 12px;"><strong>Out-Degree:</strong> ${outDeg} (Outgoing dependencies)</div>
       <div><strong>Metadata:</strong></div>
@@ -1752,3 +2513,825 @@ function downloadBlob(content, filename, type) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// ============================================================
+// EXTENDED RECONNAISSANCE SUITE (PANELS 07 TO 12)
+// ============================================================
+
+let currentOpenApiSpec = null;
+
+function renderOpenApiTab(sec) {
+  const openApiData = (sec && sec.openApi) || {};
+  currentOpenApiSpec = openApiData;
+  const stats = openApiData.stats || { endpointCount: 0, operationCount: 0, host: '-' };
+
+  const endpointsEl = document.getElementById('openapiEndpointsCount');
+  const opsEl = document.getElementById('openapiOperationsCount');
+  const hostEl = document.getElementById('openapiHostName');
+  const previewEl = document.getElementById('openapiYamlPreview');
+
+  if (endpointsEl) endpointsEl.textContent = stats.endpointCount || 0;
+  if (opsEl) opsEl.textContent = stats.operationCount || 0;
+  if (hostEl) hostEl.textContent = stats.host || '-';
+  if (previewEl && openApiData.yaml) previewEl.textContent = openApiData.yaml;
+
+  const btnYaml = document.getElementById('btnDownloadOpenApiYaml');
+  if (btnYaml && !btnYaml._bound) {
+    btnYaml._bound = true;
+    btnYaml.addEventListener('click', () => {
+      if (currentOpenApiSpec && currentOpenApiSpec.yaml) {
+        downloadBlob(currentOpenApiSpec.yaml, `openapi-${currentSession.primaryDomain || 'spec'}.yaml`, 'text/yaml');
+      }
+    });
+  }
+
+  const btnJson = document.getElementById('btnDownloadOpenApiJson');
+  if (btnJson && !btnJson._bound) {
+    btnJson._bound = true;
+    btnJson.addEventListener('click', () => {
+      if (currentOpenApiSpec && currentOpenApiSpec.json) {
+        downloadBlob(currentOpenApiSpec.json, `openapi-${currentSession.primaryDomain || 'spec'}.json`, 'application/json');
+      }
+    });
+  }
+}
+
+function renderGraphqlTab(sec) {
+  const gql = (sec && sec.graphql) || { operations: [] };
+  const badge = document.getElementById('graphqlTotalCountBadge');
+  const tbody = document.getElementById('graphqlOperationsTbody');
+
+  const ops = gql.operations || [];
+  if (badge) {
+    badge.textContent = `${ops.length} Operation${ops.length === 1 ? '' : 's'}`;
+    badge.className = `badge ${ops.length > 0 ? 'badge-cyan' : 'badge-neutral'}`;
+  }
+
+  if (tbody) {
+    if (ops.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No GraphQL operations observed yet.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      ops.forEach(op => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const typeBadge = op.type === 'MUTATION' ? 'badge-rose' : (op.type === 'SUBSCRIPTION' ? 'badge-amber' : 'badge-cyan');
+        tr.innerHTML = `
+          <td style="padding:8px 12px;"><span class="badge ${typeBadge}">${escapeHtml(op.type)}</span></td>
+          <td style="padding:8px 12px; font-weight:700; font-family:monospace;">${escapeHtml(op.name)}</td>
+          <td style="padding:8px 12px; font-family:monospace; max-width:200px; word-break:break-all;">${escapeHtml(op.endpoint)}</td>
+          <td style="padding:8px 12px; font-family:monospace; color:var(--text-secondary);">${escapeHtml(op.fields.join(', ') || '-')}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px;">${escapeHtml(op.variables.join(', ') || 'None')}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderSriTab(sec) {
+  const sri = (sec && sec.sri) || { resources: [], stats: {} };
+  const badge = document.getElementById('sriCoverageBadge');
+  const tbody = document.getElementById('sriResourcesTbody');
+
+  const resources = sri.resources || [];
+  const stats = sri.stats || { coverageRate: 100 };
+
+  if (badge) {
+    badge.textContent = `${stats.coverageRate}% Covered`;
+    badge.className = `badge ${stats.coverageRate < 80 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+
+  if (tbody) {
+    if (resources.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No external scripts or stylesheets observed.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      resources.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const riskBadge = r.risk === 'HIGH_SUPPLY_CHAIN_RISK' ? '<span class="badge badge-rose">Missing SRI (Risk)</span>' : '<span class="badge badge-emerald">Verified / 1st Party</span>';
+        const sriVal = r.integrityAlgorithm ? `<span class="badge badge-cyan">${r.integrityAlgorithm.toUpperCase()}</span>` : '<span style="color:var(--text-secondary); font-size:11px;">None</span>';
+        tr.innerHTML = `
+          <td style="padding:8px 12px;"><span class="badge badge-slate">${escapeHtml(r.type)}</span></td>
+          <td style="padding:8px 12px; font-weight:700;">${escapeHtml(r.domain)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px; max-width:280px; word-break:break-all;">${escapeHtml(r.url)}</td>
+          <td style="padding:8px 12px;">${sriVal}</td>
+          <td style="padding:8px 12px;">${riskBadge}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderWebSocketTab(sec) {
+  const ws = (sec && sec.websocketInspector) || { sockets: [] };
+  const badge = document.getElementById('websocketCountBadge');
+  const tbody = document.getElementById('websocketTbody');
+
+  const sockets = ws.sockets || [];
+  if (badge) {
+    badge.textContent = `${sockets.length} Socket${sockets.length === 1 ? '' : 's'}`;
+    badge.className = `badge ${sockets.length > 0 ? 'badge-cyan' : 'badge-neutral'}`;
+  }
+
+  if (tbody) {
+    if (sockets.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No active WebSocket connections established.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      sockets.forEach(s => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const encBadge = s.isEncrypted ? '<span class="badge badge-emerald">Encrypted (TLS)</span>' : '<span class="badge badge-rose">Plaintext (Insecure)</span>';
+        const protoBadge = s.protocol === 'SECURE_WSS' ? 'badge-emerald' : 'badge-rose';
+        tr.innerHTML = `
+          <td style="padding:8px 12px;"><span class="badge ${protoBadge}">${escapeHtml(s.protocol)}</span></td>
+          <td style="padding:8px 12px; font-weight:700;">${escapeHtml(s.subprotocol)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px; max-width:240px; word-break:break-all;">${escapeHtml(s.url)}</td>
+          <td style="padding:8px 12px;">${encBadge}</td>
+          <td style="padding:8px 12px;">${s.hasOriginCheck ? '<span class="badge badge-emerald">Origin Sent</span>' : '<span class="badge badge-slate">Standard</span>'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderStorageTab(sec) {
+  const store = (sec && sec.storageAudit) || { tokens: [], storageKeys: [] };
+  const badge = document.getElementById('storageRiskBadge');
+  const jwtTbody = document.getElementById('storageJwtTbody');
+  const keysTbody = document.getElementById('storageKeysTbody');
+
+  const tokens = store.tokens || [];
+  const keys = store.storageKeys || [];
+  const sensitiveKeys = keys.filter(k => k.isSensitive);
+
+  if (badge) {
+    if (sensitiveKeys.length > 0) {
+      badge.textContent = `${sensitiveKeys.length} Sensitive Key${sensitiveKeys.length === 1 ? '' : 's'}`;
+      badge.className = 'badge badge-rose';
+    } else {
+      badge.textContent = 'Clean Storage';
+      badge.className = 'badge badge-emerald';
+    }
+  }
+
+  if (jwtTbody) {
+    if (tokens.length === 0) {
+      jwtTbody.innerHTML = '<tr><td colspan="5" style="padding:10px; text-align:center; color:var(--text-secondary);">No JWTs detected in cookies or storage.</td></tr>';
+    } else {
+      jwtTbody.innerHTML = '';
+      tokens.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const algBadge = t.isNoneAlg ? '<span class="badge badge-rose">alg: none</span>' : `<span class="badge badge-cyan">${escapeHtml(t.alg)}</span>`;
+        const statusBadge = t.isExpired ? '<span class="badge badge-neutral">Expired</span>' : '<span class="badge badge-emerald">Valid</span>';
+        tr.innerHTML = `
+          <td style="padding:6px 10px; font-size:11px;">${escapeHtml(t.source)}</td>
+          <td style="padding:6px 10px;">${algBadge}</td>
+          <td style="padding:6px 10px; font-family:monospace; font-size:11px;">${escapeHtml(t.subject)}</td>
+          <td style="padding:6px 10px; font-family:monospace; font-size:11px;">${escapeHtml(t.expiresAt.slice(0, 10))}</td>
+          <td style="padding:6px 10px;">${statusBadge}</td>
+        `;
+        jwtTbody.appendChild(tr);
+      });
+    }
+  }
+
+  if (keysTbody) {
+    if (keys.length === 0) {
+      keysTbody.innerHTML = '<tr><td colspan="3" style="padding:10px; text-align:center; color:var(--text-secondary);">No storage keys present.</td></tr>';
+    } else {
+      keysTbody.innerHTML = '';
+      keys.forEach(k => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const classBadge = k.isSensitive ? `<span class="badge badge-rose">${escapeHtml(k.sensitiveType)}</span>` : '<span class="badge badge-slate">Standard Key</span>';
+        tr.innerHTML = `
+          <td style="padding:6px 10px; font-weight:700; font-family:monospace; font-size:11.5px;">${escapeHtml(k.key)}</td>
+          <td style="padding:6px 10px; font-size:11px; color:var(--text-secondary);">${escapeHtml(k.storageType)}</td>
+          <td style="padding:6px 10px;">${classBadge}</td>
+        `;
+        keysTbody.appendChild(tr);
+      });
+    }
+  }
+
+  // SSR Hydration & Client-State Leaks
+  const hydration = (sec && sec.hydrationAudit) || { leakedPaths: [] };
+  const hydBadge = document.getElementById('hydrationLeakBadge');
+  const hydTbody = document.getElementById('hydrationLeaksTbody');
+  const leakedPaths = hydration.leakedPaths || [];
+
+  if (hydBadge) {
+    hydBadge.textContent = `${leakedPaths.length} Leak${leakedPaths.length === 1 ? '' : 's'}`;
+    hydBadge.className = `badge ${leakedPaths.length > 0 ? 'badge-rose' : 'badge-emerald'}`;
+  }
+  if (hydTbody) {
+    if (leakedPaths.length === 0) {
+      hydTbody.innerHTML = '<tr><td colspan="3" style="padding:10px; text-align:center; color:var(--text-secondary);">No SSR hydration state leaks detected.</td></tr>';
+    } else {
+      hydTbody.innerHTML = '';
+      leakedPaths.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const cls = item.type === 'SECRET_KEY' ? 'badge-rose' : (item.type === 'PRIVILEGE_FLAG' ? 'badge-amber' : 'badge-cyan');
+        tr.innerHTML = `
+          <td style="padding:6px 10px; font-family:monospace; font-size:11px; word-break:break-all;">${escapeHtml(item.path)}</td>
+          <td style="padding:6px 10px;"><span class="badge ${cls}">${escapeHtml(item.type)}</span></td>
+          <td style="padding:6px 10px; font-family:monospace; font-size:11px;">${escapeHtml(item.preview)}</td>
+        `;
+        hydTbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderIsolationTab(sec) {
+  const iso = (sec && sec.isolationMatrix) || { isolation: {}, corsPolicies: [] };
+  const badge = document.getElementById('isolationStatusBadge');
+  const coopVal = document.getElementById('isolationCoopVal');
+  const coepVal = document.getElementById('isolationCoepVal');
+  const corpVal = document.getElementById('isolationCorpVal');
+  const tbody = document.getElementById('isolationCorsTbody');
+
+  const isolation = iso.isolation || {};
+  const cors = iso.corsPolicies || [];
+
+  if (coopVal) coopVal.textContent = isolation.coop || 'Not Configured';
+  if (coepVal) coepVal.textContent = isolation.coep || 'Not Configured';
+  if (corpVal) corpVal.textContent = isolation.corp || 'Not Configured';
+
+  if (badge) {
+    if (isolation.isFullyIsolated) {
+      badge.textContent = 'Cross-Origin Isolated';
+      badge.className = 'badge badge-emerald';
+    } else {
+      badge.textContent = 'Standard Isolation';
+      badge.className = 'badge badge-amber';
+    }
+  }
+
+  if (tbody) {
+    if (cors.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="padding:12px; text-align:center; color:var(--text-secondary);">No CORS response headers observed.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      cors.forEach(c => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const riskBadge = c.risk === 'CRITICAL' || c.risk === 'HIGH' ? `<span class="badge badge-rose">${escapeHtml(c.risk)}</span>` : '<span class="badge badge-emerald">SAFE</span>';
+        tr.innerHTML = `
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px; max-width:240px; word-break:break-all;">${escapeHtml(c.url)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11.5px;">${escapeHtml(c.acao)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11.5px;">${escapeHtml(c.acac)}</td>
+          <td style="padding:8px 12px;">${riskBadge}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+// ============================================================
+// PANEL 13: AUTHORIZATION & IDOR STATE-DIFF STUDIO
+// ============================================================
+
+let currentIdorCandidates = [];
+let currentIdorFilter = 'ALL';
+
+function renderIdorDiffTab(sec) {
+  const idor = (sec && sec.idorStudio) || {};
+  const candidates = idor.candidateEndpoints || [];
+  currentIdorCandidates = candidates;
+  const stats = idor.stats || { totalCandidates: 0, mutatingCount: 0, sequentialIdCount: 0, highRiskCount: 0 };
+
+  const totalEl = document.getElementById('idorStatTotal');
+  const mutatingEl = document.getElementById('idorStatMutating');
+  const sequentialEl = document.getElementById('idorStatSequential');
+  const highRiskEl = document.getElementById('idorStatHighRisk');
+  const totalBadge = document.getElementById('idorTotalBadge');
+  const highRiskBadge = document.getElementById('idorHighRiskBadge');
+  const curlPre = document.getElementById('idorCurlPre');
+
+  if (totalEl) totalEl.textContent = stats.totalCandidates || 0;
+  if (mutatingEl) mutatingEl.textContent = stats.mutatingCount || 0;
+  if (sequentialEl) sequentialEl.textContent = stats.sequentialIdCount || 0;
+  if (highRiskEl) highRiskEl.textContent = stats.highRiskCount || 0;
+
+  if (totalBadge) totalBadge.textContent = `${candidates.length} Endpoints`;
+  if (highRiskBadge) highRiskBadge.textContent = `${stats.highRiskCount || 0} High Susceptibility`;
+
+  // Render initial curl preview if candidates exist
+  if (curlPre && candidates.length > 0) {
+    curlPre.textContent = IdorDiffStudio.generateCurlComparison(candidates[0]);
+  }
+
+  // Setup filter buttons
+  const btnAll = document.getElementById('btnFilterIdorAll');
+  const btnMutating = document.getElementById('btnFilterIdorMutating');
+  const btnSequential = document.getElementById('btnFilterIdorSequential');
+
+  if (btnAll && !btnAll._bound) {
+    btnAll._bound = true;
+    btnAll.addEventListener('click', () => {
+      currentIdorFilter = 'ALL';
+      updateFilterButtons(btnAll);
+      renderIdorTable();
+    });
+  }
+
+  if (btnMutating && !btnMutating._bound) {
+    btnMutating._bound = true;
+    btnMutating.addEventListener('click', () => {
+      currentIdorFilter = 'MUTATING';
+      updateFilterButtons(btnMutating);
+      renderIdorTable();
+    });
+  }
+
+  if (btnSequential && !btnSequential._bound) {
+    btnSequential._bound = true;
+    btnSequential.addEventListener('click', () => {
+      currentIdorFilter = 'SEQUENTIAL';
+      updateFilterButtons(btnSequential);
+      renderIdorTable();
+    });
+  }
+
+  function updateFilterButtons(activeBtn) {
+    [btnAll, btnMutating, btnSequential].forEach(b => {
+      if (b) {
+        b.classList.remove('btn-primary');
+        b.classList.add('btn-outline');
+      }
+    });
+    if (activeBtn) {
+      activeBtn.classList.remove('btn-outline');
+      activeBtn.classList.add('btn-primary');
+    }
+  }
+
+  // Copy curl button
+  const btnCopyCurl = document.getElementById('btnCopyIdorCurl');
+  if (btnCopyCurl && !btnCopyCurl._bound) {
+    btnCopyCurl._bound = true;
+    btnCopyCurl.addEventListener('click', () => {
+      if (!curlPre) return;
+      navigator.clipboard.writeText(curlPre.textContent).then(() => {
+        const orig = btnCopyCurl.textContent;
+        btnCopyCurl.textContent = 'Copied!';
+        setTimeout(() => { btnCopyCurl.textContent = orig; }, 1500);
+      });
+    });
+  }
+
+  // Interactive Live Response Diff Tester
+  const btnRunDiff = document.getElementById('btnRunLiveIdorDiff');
+  if (btnRunDiff && !btnRunDiff._bound) {
+    btnRunDiff._bound = true;
+    btnRunDiff.addEventListener('click', () => {
+      const statusA = parseInt(document.getElementById('idorDiffStatusA')?.value || '200', 10);
+      const statusB = parseInt(document.getElementById('idorDiffStatusB')?.value || '200', 10);
+      const bodyA = document.getElementById('idorDiffBodyA')?.value || '';
+      const bodyB = document.getElementById('idorDiffBodyB')?.value || '';
+      const isAnonymous = !!document.getElementById('idorDiffAnonCheck')?.checked;
+      const resultEl = document.getElementById('idorLiveDiffResult');
+      if (!resultEl) return;
+
+      const diff = IdorDiffStudio.diffSessions(
+        { status: statusA, body: bodyA },
+        { status: statusB, body: bodyB, isAnonymous },
+        { resourceUrl: candidates[0]?.sampleUrl || 'https://target.local/api/resource' }
+      );
+      const cls = diff.state === 'PROPERLY_ENFORCED' ? 'badge-emerald' : (diff.finding ? 'badge-rose' : 'badge-amber');
+      resultEl.innerHTML = `
+        <div style="padding:10px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border);">
+          <span class="badge ${cls}">${escapeHtml(diff.state)}</span>
+          <span style="margin-left:8px; font-family:monospace;">Status: ${diff.statusA} vs ${diff.statusB} | Byte Delta: ${diff.lengthDelta}B | Shared Keys: ${diff.sharedKeysCount}</span>
+          ${diff.leakedSensitiveKeys.length ? `<div style="margin-top:6px; color:#ef4444;"><strong>Leaked Sensitive Keys:</strong> <code>${escapeHtml(diff.leakedSensitiveKeys.join(', '))}</code></div>` : ''}
+        </div>
+      `;
+    });
+  }
+
+  renderIdorTable();
+}
+
+function renderIdorTable() {
+  const tbody = document.getElementById('idorEndpointsTbody');
+  if (!tbody) return;
+
+  let filtered = currentIdorCandidates;
+  if (currentIdorFilter === 'MUTATING') {
+    filtered = filtered.filter(c => c.isMutating);
+  } else if (currentIdorFilter === 'SEQUENTIAL') {
+    filtered = filtered.filter(c => c.identifierType === 'NUMERIC_SEQUENTIAL');
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="padding:12px; text-align:center; color:var(--text-secondary);">No candidate IDOR endpoints match filter.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = '';
+  filtered.forEach(c => {
+    const tr = document.createElement('tr');
+    tr.style.borderBottom = '1px solid var(--border)';
+
+    let methodBadge = '<span class="badge badge-emerald">GET</span>';
+    if (c.method === 'POST') methodBadge = '<span class="badge badge-amber">POST</span>';
+    else if (c.method === 'PUT' || c.method === 'PATCH') methodBadge = '<span class="badge badge-amber">' + escapeHtml(c.method) + '</span>';
+    else if (c.method === 'DELETE') methodBadge = '<span class="badge badge-rose">DELETE</span>';
+
+    const idTypeBadge = c.identifierType === 'NUMERIC_SEQUENTIAL'
+      ? '<span class="badge badge-rose" style="font-size:10px;">Sequential ID</span>'
+      : (c.identifierType === 'UUID' ? '<span class="badge badge-emerald" style="font-size:10px;">UUIDv4</span>' : '<span class="badge badge-slate" style="font-size:10px;">Key</span>');
+
+    const sensBadge = c.sensitivity === 'CRITICAL'
+      ? '<span class="badge badge-rose">Critical</span>'
+      : (c.sensitivity === 'HIGH' ? '<span class="badge badge-amber">High</span>' : '<span class="badge badge-slate">Standard</span>');
+
+    const scoreBadge = c.susceptibilityScore >= 70
+      ? `<span class="badge badge-rose">${c.susceptibilityScore}%</span>`
+      : (c.susceptibilityScore >= 40 ? `<span class="badge badge-amber">${c.susceptibilityScore}%</span>` : `<span class="badge badge-emerald">${c.susceptibilityScore}%</span>`);
+
+    tr.innerHTML = `
+      <td style="padding:8px 12px;">${methodBadge}</td>
+      <td style="padding:8px 12px; font-family:monospace; font-size:11px; max-width:280px; word-break:break-all; color:var(--accent-primary);">${escapeHtml(c.pattern)}</td>
+      <td style="padding:8px 12px; font-family:monospace; font-size:11.5px;">${escapeHtml(c.paramName)}</td>
+      <td style="padding:8px 12px;">${idTypeBadge}</td>
+      <td style="padding:8px 12px;">${sensBadge}</td>
+      <td style="padding:8px 12px;">${scoreBadge}</td>
+      <td style="padding:8px 12px; text-align:right;">
+        <button class="btn btn-sm btn-outline btn-select-idor-row" style="font-size:10.5px; padding:2px 8px;">View Curl</button>
+      </td>
+    `;
+
+    const rowBtn = tr.querySelector('.btn-select-idor-row');
+    if (rowBtn) {
+      rowBtn.addEventListener('click', () => {
+        const curlPre = document.getElementById('idorCurlPre');
+        if (curlPre) {
+          curlPre.textContent = IdorDiffStudio.generateCurlComparison(c);
+          curlPre.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
+
+    tbody.appendChild(tr);
+  });
+}
+
+// ============================================================
+// PANELS 14 TO 17: FRAUD SHIELD, JS AST, OAUTH, SW & CACHE
+// ============================================================
+
+function renderFraudShieldTab(sec) {
+  const fraud = (sec && sec.fraudShield) || {};
+  const alerts = fraud.alerts || [];
+  const stats = fraud.stats || {};
+
+  const badge = document.getElementById('fraudRiskLevelBadge');
+  const scoreEl = document.getElementById('fraudStatScore');
+  const alertsEl = document.getElementById('fraudStatAlerts');
+  const formsEl = document.getElementById('fraudStatForms');
+  const tbody = document.getElementById('fraudAlertsTbody');
+
+  if (badge) {
+    badge.textContent = fraud.riskLevel || 'SAFE';
+    badge.className = (fraud.riskLevel === 'CRITICAL' || fraud.riskLevel === 'HIGH')
+      ? 'badge badge-rose'
+      : (fraud.riskLevel === 'MEDIUM' ? 'badge badge-amber' : 'badge badge-emerald');
+  }
+  if (scoreEl) scoreEl.textContent = `${fraud.riskScore || 0} / 100`;
+  if (alertsEl) alertsEl.textContent = alerts.length;
+  if (formsEl) formsEl.textContent = stats.formsInspected || 0;
+
+  if (tbody) {
+    if (alerts.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" style="padding:12px; text-align:center; color:var(--text-secondary);">No pre-attack fraud indicators detected.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      alerts.forEach(a => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const sevClass = a.level === 'CRITICAL' || a.level === 'HIGH' ? 'badge-rose' : 'badge-amber';
+        tr.innerHTML = `
+          <td style="padding:8px 12px;"><span class="badge ${sevClass}">${escapeHtml(a.level)}</span></td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11.5px;">${escapeHtml(a.type)}</td>
+          <td style="padding:8px 12px;">${escapeHtml(a.message)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderJsAstTab(sec) {
+  const ast = (sec && sec.jsAstAudit) || {};
+  const obf = ast.obfuscationHits || [];
+  const routes = ast.hiddenRoutes || [];
+  const flags = ast.featureFlags || [];
+  const decoded = ast.decodedStrings || [];
+
+  const obfEl = document.getElementById('jsAstStatObfuscation');
+  const routesEl = document.getElementById('jsAstStatRoutes');
+  const flagsEl = document.getElementById('jsAstStatFlags');
+  const badge = document.getElementById('jsAstCountBadge');
+  const tbody = document.getElementById('jsAstTbody');
+
+  if (obfEl) obfEl.textContent = obf.length;
+  if (routesEl) routesEl.textContent = routes.length;
+  if (flagsEl) flagsEl.textContent = flags.length;
+  if (badge) badge.textContent = `${routes.length} Routes / ${decoded.length} Decoded`;
+
+  if (tbody) {
+    const rows = [
+      ...obf.map(h => ({ cat: 'OBFUSCATION', val: `${h.technique}: ${h.snippet}`, src: h.source })),
+      ...routes.map(r => ({ cat: 'HIDDEN_ROUTE', val: r, src: 'JS Bundle' })),
+      ...flags.map(f => ({ cat: 'FEATURE_FLAG', val: `${f.flag} = ${f.value}`, src: f.source })),
+      ...decoded.map(d => ({ cat: d.kind || 'DECODED', val: d.value, src: d.source || 'Lexer Deobfuscator' }))
+    ];
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" style="padding:12px; text-align:center; color:var(--text-secondary);">No obfuscated scripts or hidden routes extracted yet.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      rows.slice(0, 80).forEach(r => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const cls = r.cat === 'OBFUSCATION' ? 'badge-rose' : (r.cat === 'FEATURE_FLAG' ? 'badge-amber' : 'badge-cyan');
+        tr.innerHTML = `
+          <td style="padding:8px 12px;"><span class="badge ${cls}">${escapeHtml(r.cat)}</span></td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11.5px; word-break:break-all;">${escapeHtml(r.val)}</td>
+          <td style="padding:8px 12px; font-size:11px; color:var(--text-secondary);">${escapeHtml(r.src)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderOAuthTab(sec) {
+  const oauth = (sec && sec.oauthAudit) || {};
+  const flows = oauth.flows || [];
+  const badge = document.getElementById('oauthFlowsBadge');
+  const tbody = document.getElementById('oauthFlowsTbody');
+
+  if (badge) badge.textContent = `${flows.length} Flows`;
+  if (tbody) {
+    if (flows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No OAuth 2.0 / OIDC handshakes observed in session.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      flows.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const pkceBadge = f.pkceMethod === 'S256' ? '<span class="badge badge-emerald">S256</span>' : `<span class="badge badge-rose">${escapeHtml(f.pkceMethod)}</span>`;
+        const stateBadge = f.hasState ? '<span class="badge badge-emerald">YES</span>' : '<span class="badge badge-rose">NO</span>';
+        tr.innerHTML = `
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px; word-break:break-all;">${escapeHtml(f.endpoint)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11.5px;">${escapeHtml(f.responseType)}</td>
+          <td style="padding:8px 12px;">${pkceBadge}</td>
+          <td style="padding:8px 12px;">${stateBadge}</td>
+          <td style="padding:8px 12px; font-size:11px;">${f.issues.length ? escapeHtml(f.issues.join(', ')) : '<span class="badge badge-emerald">CLEAN</span>'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderSwCacheTab(sec) {
+  const sw = (sec && sec.swCacheAudit) || {};
+  const items = sw.cacheDiscrepancies || [];
+  const badge = document.getElementById('swCacheBadge');
+  const tbody = document.getElementById('swCacheTbody');
+
+  if (badge) badge.textContent = `${items.length} Discrepancies`;
+  if (tbody) {
+    if (items.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="padding:12px; text-align:center; color:var(--text-secondary);">No cache discrepancies or cross-origin workers detected.</td></tr>';
+    } else {
+      tbody.innerHTML = '';
+      items.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border)';
+        const sevCls = item.severity === 'HIGH' ? 'badge-rose' : 'badge-amber';
+        tr.innerHTML = `
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px; word-break:break-all;">${escapeHtml(item.url)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px;">${escapeHtml(item.issue)}</td>
+          <td style="padding:8px 12px; font-family:monospace; font-size:11px;">${escapeHtml(item.cacheControl)}</td>
+          <td style="padding:8px 12px;"><span class="badge ${sevCls}">${escapeHtml(item.severity)}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+}
+
+function renderComplianceTab(sec) {
+  const comp = (sec && sec.compliance) || { controls: [], compliancePercent: 0 };
+  const proto = (sec && sec.prototypePollution) || { urlVectors: [], mergeSinks: [], pollutedKeys: [] };
+  const schema = (sec && sec.schemaProfiler) || { excessiveExposures: [], stackTraces: [], graphqlHints: [] };
+
+  const compBadge = document.getElementById('compliancePercentBadge');
+  const compTbody = document.getElementById('complianceTbody');
+  if (compBadge) {
+    compBadge.textContent = `${comp.compliancePercent || 0}% Compliant`;
+    compBadge.className = `badge ${comp.compliancePercent >= 80 ? 'badge-emerald' : (comp.compliancePercent >= 50 ? 'badge-amber' : 'badge-rose')}`;
+  }
+  if (compTbody) {
+    const controls = comp.controls || [];
+    if (controls.length === 0) {
+      compTbody.innerHTML = '<tr><td colspan="4" style="padding:12px; text-align:center; color:var(--text-secondary);">Awaiting telemetry evaluation.</td></tr>';
+    } else {
+      compTbody.innerHTML = controls.map(c => `
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:8px 12px; font-weight:700;">${escapeHtml(c.standard)}</td>
+          <td style="padding:8px 12px;">${escapeHtml(c.control)}</td>
+          <td style="padding:8px 12px;"><span class="badge ${c.status === 'PASS' ? 'badge-emerald' : 'badge-rose'}">${escapeHtml(c.status)}</span></td>
+          <td style="padding:8px 12px; font-size:11.5px; color:var(--text-secondary);">${escapeHtml(c.detail)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  const protoBadge = document.getElementById('protoStatusBadge');
+  const protoList = document.getElementById('protoList');
+  const protoTotal = (proto.pollutedKeys?.length || 0) + (proto.urlVectors?.length || 0) + (proto.mergeSinks?.length || 0);
+  if (protoBadge) {
+    protoBadge.textContent = protoTotal > 0 ? `${protoTotal} Risk${protoTotal > 1 ? 's' : ''}` : 'Clean';
+    protoBadge.className = `badge ${proto.pollutedKeys?.length ? 'badge-rose' : (protoTotal > 0 ? 'badge-amber' : 'badge-emerald')}`;
+  }
+  if (protoList) {
+    if (protoTotal === 0) {
+      protoList.innerHTML = '<span style="color:var(--text-secondary);">No prototype pollution URL vectors, unguarded merges, or Object.prototype pollutions detected.</span>';
+    } else {
+      const items = [
+        ...(proto.pollutedKeys || []).map(k => `<div><span class="badge badge-rose">ACTIVE CANARY</span> Polluted Object.prototype key: <code>${escapeHtml(k)}</code></div>`),
+        ...(proto.urlVectors || []).map(u => `<div><span class="badge badge-amber">URL VECTOR</span> <code>${escapeHtml(u)}</code></div>`),
+        ...(proto.mergeSinks || []).map(m => `<div><span class="badge badge-amber">MERGE SINK</span> <code>${escapeHtml(m.source)}</code>: ${escapeHtml(m.snippet)}</div>`)
+      ];
+      protoList.innerHTML = items.join('');
+    }
+  }
+
+  const schemaBadge = document.getElementById('schemaProfilerBadge');
+  const schemaTbody = document.getElementById('schemaProfilerTbody');
+  const schemaRows = [
+    ...(schema.excessiveExposures || []).map(e => ({ type: 'API3_OVERFETCH', url: e.url, detail: e.keys.map(k => `${k.path} (${k.masked})`).join(', ') })),
+    ...(schema.stackTraces || []).map(s => ({ type: 'STACK_TRACE', url: s.url, detail: `${s.engine}: ${s.sample}` })),
+    ...(schema.graphqlHints || []).map(g => ({ type: 'GRAPHQL_HINT', url: g.url, detail: g.indicator }))
+  ];
+  if (schemaBadge) {
+    schemaBadge.textContent = `${schemaRows.length} Issue${schemaRows.length === 1 ? '' : 's'}`;
+    schemaBadge.className = `badge ${schemaRows.length > 0 ? 'badge-rose' : 'badge-emerald'}`;
+  }
+  if (schemaTbody) {
+    if (schemaRows.length === 0) {
+      schemaTbody.innerHTML = '<tr><td colspan="3" style="padding:10px; text-align:center; color:var(--text-secondary);">No API3 property leaks or backend stack traces captured.</td></tr>';
+    } else {
+      schemaTbody.innerHTML = schemaRows.map(r => `
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:6px 10px;"><span class="badge ${r.type === 'API3_OVERFETCH' ? 'badge-rose' : 'badge-amber'}">${escapeHtml(r.type)}</span></td>
+          <td style="padding:6px 10px; font-family:monospace; font-size:11px; word-break:break-all;">${escapeHtml(r.url)}</td>
+          <td style="padding:6px 10px; font-family:monospace; font-size:11px;">${escapeHtml(r.detail)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+}
+
+function renderDefenseSectionCard(badgeId, listId, rows, emptyText, suffixSingular = 'Risk') {
+  const badge = document.getElementById(badgeId);
+  const list = document.getElementById(listId);
+  if (badge) {
+    badge.textContent = rows.length > 0 ? `${rows.length} ${suffixSingular}${rows.length === 1 ? '' : 's'}` : 'Clean';
+    badge.className = `badge ${rows.length > 0 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+  if (list) {
+    list.innerHTML = rows.length === 0
+      ? `<span>${escapeHtml(emptyText)}</span>`
+      : rows.map(r => `<div style="margin-bottom:6px;"><span class="badge ${r.cls || 'badge-amber'}">${escapeHtml(r.tag)}</span> ${r.html}</div>`).join('');
+  }
+}
+
+function renderDefenseTab(sec) {
+  const csrf = (sec && sec.csrfAudit) || { vulnerableForms: [], unprotectedMutations: [] };
+  const domNav = (sec && sec.domNavigation) || { redirectVectors: [], clobberCandidates: [], tabnabbingLinks: [] };
+  const meta = (sec && sec.pageMetadata) || { publicAttribution: [], commentLeaks: [], adminMetadataLeaks: [] };
+  const ai = (sec && sec.aiSurface) || { directProviderCalls: [], exposedPrompts: [], unsanitizedSinks: [] };
+  const ssrf = (sec && sec.ssrfSurface) || { internalTargets: [], proxySurfaces: [] };
+  const tplUp = (sec && sec.templateUpload) || { templateSinks: [], cstiSurfaces: [], uploadRisks: [] };
+
+  const csrfRows = [
+    ...(csrf.vulnerableForms || []).map(f => ({
+      tag: 'FORM NO TOKEN',
+      cls: f.hasPassword || f.hasPayment ? 'badge-rose' : 'badge-amber',
+      html: `<code>${escapeHtml(f.method)} ${escapeHtml(f.action)}</code>`
+    })),
+    ...(csrf.unprotectedMutations || []).map(m => ({
+      tag: 'WEAK SAMESITE MUTATION',
+      cls: 'badge-rose',
+      html: `<code>${escapeHtml(m.method)} ${escapeHtml(m.url)}</code>`
+    }))
+  ];
+
+  const domNavRows = [
+    ...(domNav.redirectVectors || []).map(r => ({
+      tag: 'REDIRECT SINK',
+      cls: r.schemeRisk === 'DANGEROUS_SCHEME' ? 'badge-rose' : 'badge-amber',
+      html: `<code>${escapeHtml(r.parameter)}</code> -> <code>${escapeHtml(r.destination)}</code>`
+    })),
+    ...(domNav.clobberCandidates || []).map(c => ({
+      tag: 'DOM CLOBBER',
+      html: `<code>${escapeHtml(c.identifier)}</code>: ${escapeHtml(c.reason)}`
+    })),
+    ...(domNav.tabnabbingLinks || []).map(l => ({
+      tag: 'NOOPENER MISSING',
+      html: `<code>${escapeHtml(l)}</code>`
+    }))
+  ];
+
+  const metaRows = [
+    ...(meta.adminMetadataLeaks || []).map(a => ({
+      tag: 'ADMIN/USER METADATA',
+      cls: 'badge-rose',
+      html: `<code>${escapeHtml(a.source)}</code>: ${escapeHtml((a.fields || []).map(f => `${f.key} (${f.masked})`).join(', ') || 'User Enum Endpoint')}`
+    })),
+    ...(meta.commentLeaks || []).map(c => ({
+      tag: 'HTML COMMENT',
+      html: `<code>${escapeHtml(c.preview)}</code>`
+    })),
+    ...(meta.publicAttribution || []).map(p => ({
+      tag: 'PUBLIC SEO AUTHOR',
+      cls: 'badge-neutral',
+      html: `${escapeHtml(p.source)}: <strong>${escapeHtml(p.name)}</strong>`
+    }))
+  ];
+
+  const aiRows = [
+    ...(ai.directProviderCalls || []).map(d => ({
+      tag: 'DIRECT LLM CALL',
+      cls: d.hasClientAuthHeader ? 'badge-rose' : 'badge-amber',
+      html: `<code>${escapeHtml(d.provider)}</code> in <code>${escapeHtml(d.source)}</code>`
+    })),
+    ...(ai.exposedPrompts || []).map(p => ({
+      tag: 'PROMPT EXPOSED',
+      html: `<code>${escapeHtml(p.key)}</code> (${escapeHtml(p.source)}): ${escapeHtml(p.preview)}`
+    })),
+    ...(ai.unsanitizedSinks || []).map(s => ({
+      tag: 'UNSANITIZED AI SINK',
+      cls: 'badge-rose',
+      html: `<code>${escapeHtml(s.source)}</code>: ${escapeHtml(s.snippet)}`
+    }))
+  ];
+
+  const ssrfRows = [
+    ...(ssrf.internalTargets || []).map(t => ({
+      tag: t.classification || 'INTERNAL URI',
+      cls: t.classification === 'CLOUD_METADATA' ? 'badge-rose' : 'badge-amber',
+      html: `<code>${escapeHtml(t.parameter)}</code> -> <code>${escapeHtml(t.value)}</code>`
+    })),
+    ...(ssrf.proxySurfaces || []).map(p => ({
+      tag: 'FETCH PROXY',
+      html: `<code>${escapeHtml(p.parameter)}</code> on <code>${escapeHtml(p.sourceUrl)}</code>`
+    }))
+  ];
+
+  const tplUpRows = [
+    ...(tplUp.templateSinks || []).map(s => ({
+      tag: `${s.framework || 'TEMPLATE'} SINK`,
+      cls: 'badge-rose',
+      html: `<code>${escapeHtml(s.sink)}</code> in <code>${escapeHtml(s.source)}</code>`
+    })),
+    ...(tplUp.cstiSurfaces || []).map(c => ({
+      tag: 'CSTI SURFACE',
+      html: `<code>${escapeHtml(c.framework)}</code>: ${escapeHtml(c.indicator)}`
+    })),
+    ...(tplUp.uploadRisks || []).map(u => ({
+      tag: 'FILE UPLOAD',
+      html: `<code>${escapeHtml(u.name)}</code> (accept: <code>${escapeHtml(u.accept)}</code>)`
+    }))
+  ];
+
+  renderDefenseSectionCard('csrfStatusBadge', 'csrfAuditList', csrfRows, 'No unprotected POST forms or weak SameSite mutations detected.');
+  renderDefenseSectionCard('domNavStatusBadge', 'domNavList', domNavRows, 'No off-origin redirect params, unsafe links, or DOM clobber candidates detected.');
+  renderDefenseSectionCard('pageMetadataBadge', 'pageMetadataList', metaRows, 'No internal HTML comment leaks or admin metadata serialization detected.', 'Item');
+  renderDefenseSectionCard('aiSurfaceBadge', 'aiSurfaceList', aiRows, 'No client-side LLM endpoints, serialized system prompts, or raw AI HTML sinks detected.', 'Finding');
+  renderDefenseSectionCard('ssrfSurfaceBadge', 'ssrfSurfaceList', ssrfRows, 'No cloud metadata targets, private network URIs, or fetch proxy parameters observed.');
+  renderDefenseSectionCard('templateUploadBadge', 'templateUploadList', tplUpRows, 'No unsafe template HTML bindings, CSTI markers, or unrestricted file inputs detected.');
+
+  const totalDefenseRisks = csrfRows.length + domNavRows.length + (meta.adminMetadataLeaks?.length || 0) + (meta.commentLeaks?.length || 0) + aiRows.length + ssrfRows.length + tplUpRows.length;
+  const topBadge = document.getElementById('defenseSurfaceBadge');
+  if (topBadge) {
+    topBadge.textContent = `${totalDefenseRisks} Risk${totalDefenseRisks === 1 ? '' : 's'}`;
+    topBadge.className = `badge ${totalDefenseRisks > 0 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+}
+
+

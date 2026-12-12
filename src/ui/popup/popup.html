@@ -48,6 +48,21 @@
       </div>
     </div>
 
+    <!-- PRE-ATTACK FRAUD SHIELD ALERT BANNER -->
+    <div id="fraudAlertBanner" style="display: none; margin: 8px 12px 0; padding: 8px 10px; border-radius: 6px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45); color: #ef4444; font-size: 11px; line-height: 1.4; cursor: pointer;">
+      <div style="font-weight: 700; display: flex; justify-content: space-between; align-items: center;">
+        <span id="fraudAlertTitle">PRE-ATTACK FRAUD ALERT</span>
+        <span id="fraudAlertBadge" class="badge badge-rose" style="font-size: 9.5px;">CRITICAL</span>
+      </div>
+      <div id="fraudAlertMessage" style="margin-top: 3px; color: var(--text-primary);"></div>
+    </div>
+
+    <!-- MISSING HEADER / RELOAD PROMPT -->
+    <div id="popupHeaderWarn" class="popup-header-warn">
+      <span id="popupHeaderWarnText">Main HTTP headers not captured yet.</span>
+      <button id="btnPopupReloadScan" class="btn-mini-reload">Reload &amp; Scan</button>
+    </div>
+
     <!-- METRICS GRID -->
     <div class="metrics-grid">
       <div class="metric-card">
@@ -97,6 +112,17 @@
       <div id="storageBadgesContainer" class="badges-row">
         <span class="badge badge-neutral" id="cookieMetric">0 Cookies</span>
         <span class="badge badge-neutral" id="storageMetric">0 LocalStorage</span>
+      </div>
+    </div>
+
+    <!-- LIVE SECURITY SCORE & TOP FINDINGS -->
+    <div class="section-block">
+      <div class="section-title">
+        <span>Security Posture &amp; Top Findings</span>
+        <span id="popupScoreBadge" class="badge badge-neutral">Scanning...</span>
+      </div>
+      <div id="popupFindingsList" style="display: flex; flex-direction: column; gap: 5px;">
+        <span class="empty-state-text">Evaluating headers, cookies, scripts &amp; endpoints...</span>
       </div>
     </div>
 

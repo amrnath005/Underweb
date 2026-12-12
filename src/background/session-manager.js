@@ -181,6 +181,7 @@ export class TabSession {
       title: this.title,
       favicon: this.favicon,
       startTime: this.startTime,
+      lastActiveTime: this.lastActiveTime,
       primaryDomain: this.primaryDomain,
       primaryApex: this.primaryApex,
       stats: { ...this.stats },
@@ -197,6 +198,38 @@ export class TabSession {
       security: this.security,
       interactionLogs: this.interactionLogs.slice(-50),
       isRecordingInteractions: this.isRecordingInteractions
+    };
+  }
+
+  /**
+   * Compact serializable snapshot bounded for chrome.storage.session MV3 quota safety.
+   */
+  getStorageSnapshot() {
+    const snap = this.getSnapshot();
+    const rt = snap.runtime || {};
+    const compactRuntime = {
+      ...rt,
+      inlineScripts: Array.isArray(rt.inlineScripts)
+        ? rt.inlineScripts.slice(0, 10).map(s => String(s || '').slice(0, 12000))
+        : [],
+      fetchedScripts: Array.isArray(rt.fetchedScripts)
+        ? rt.fetchedScripts.slice(0, 6).map(s => ({
+            source: s?.source || '',
+            code: String(s?.code || '').slice(0, 24000)
+          }))
+        : [],
+      apis: Array.isArray(rt.apis)
+        ? rt.apis.slice(-30).map(a => ({
+            ...a,
+            body: typeof a?.body === 'string' ? a.body.slice(0, 4096) : a?.body,
+            response: typeof a?.response === 'string' ? a.response.slice(0, 8192) : a?.response
+          }))
+        : []
+    };
+    return {
+      ...snap,
+      requests: (snap.requests || []).slice(-120),
+      runtime: compactRuntime
     };
   }
 
@@ -257,7 +290,7 @@ export class SessionManager {
       const session = this.sessions.get(tabId);
       if (session) {
         try {
-          const snapshot = session.getSnapshot();
+          const snapshot = session.getStorageSnapshot ? session.getStorageSnapshot() : session.getSnapshot();
           await chrome.storage.session.set({ [`session_${tabId}`]: snapshot });
         } catch (err) {
           logger.warn(`Failed to persist session_${tabId} to storage:`, err);

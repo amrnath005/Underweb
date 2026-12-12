@@ -6,6 +6,8 @@
 
 import { FingerprintEngine } from '../../detection/fingerprint-engine.js';
 import { LeakDetector } from '../../security/leak-detector.js';
+import { FraudShieldAnalyzer } from '../../security/fraud-shield-analyzer.js';
+import { SecurityAnalyzer } from '../../security/security-analyzer.js';
 
 function createEmptySession(tabId, url = '', title = '') {
   let host = '';
@@ -107,18 +109,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let session = null;
 
-  // 1. Direct check in chrome.storage.session
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session && activeTab) {
-    try {
-      const stored = await chrome.storage.session.get([`session_${activeTab.id}`]);
-      if (stored && stored[`session_${activeTab.id}`]) {
-        session = stored[`session_${activeTab.id}`];
-      }
-    } catch {}
-  }
-
-  // 2. Query Background Service Worker via message
-  if (!session && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage && activeTab) {
+  // 1. Query Background Service Worker first for full in-memory telemetry (complete snapshot)
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage && activeTab) {
     try {
       const response = await chrome.runtime.sendMessage({
         action: 'GET_TAB_SESSION',
@@ -130,7 +122,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch {}
   }
 
-  // 3. Fallback to clean real tab empty shell (NO MOCK DATA)
+  // 2. Fallback to compact chrome.storage.session if background response unavailable
+  if (!session && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session && activeTab) {
+    try {
+      const stored = await chrome.storage.session.get([`session_${activeTab.id}`]);
+      if (stored && stored[`session_${activeTab.id}`]) {
+        session = stored[`session_${activeTab.id}`];
+      }
+    } catch {}
+  }
+
+  // 3. Auto-trigger live DOM + MAIN-world rescan if tab opened before extension loaded
+  if (
+    typeof chrome !== 'undefined' &&
+    chrome.runtime &&
+    chrome.runtime.sendMessage &&
+    activeTab &&
+    activeTab.url &&
+    activeTab.url.startsWith('http') &&
+    (!session || !session.runtime || !session.runtime.domMetrics || !Array.isArray(session.runtime.domMetrics.scripts))
+  ) {
+    try {
+      const rescan = await chrome.runtime.sendMessage({ action: 'RESCAN_ACTIVE_TAB', tabId: activeTab.id });
+      if (rescan && rescan.success && rescan.data) {
+        session = rescan.data;
+      }
+    } catch {}
+  }
+
+  // 4. Fallback to clean real tab empty shell (NO MOCK DATA)
   if (!session) {
     session = createEmptySession(activeTab ? activeTab.id : 0, activeTab ? activeTab.url : '', activeTab ? activeTab.title : '');
   }
@@ -150,6 +170,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     const isHttps = (session.security && session.security.isHttps) || (session.url ? session.url.startsWith('https://') : false);
     securityBadge.textContent = isHttps ? 'HTTPS' : 'INSECURE';
     securityBadge.className = `badge ${isHttps ? 'badge-emerald' : 'badge-rose'}`;
+
+    // Pre-Attack Fraud Shield Early Warning
+    const fraudReport = FraudShieldAnalyzer.analyze(session);
+    const fraudAlertBanner = document.getElementById('fraudAlertBanner');
+    const fraudAlertTitle = document.getElementById('fraudAlertTitle');
+    const fraudAlertBadge = document.getElementById('fraudAlertBadge');
+    const fraudAlertMessage = document.getElementById('fraudAlertMessage');
+
+    if (fraudAlertBanner && (fraudReport.riskLevel === 'CRITICAL' || fraudReport.riskLevel === 'HIGH') && fraudReport.alerts.length > 0) {
+      fraudAlertBanner.style.display = 'block';
+      if (fraudAlertBadge) fraudAlertBadge.textContent = fraudReport.riskLevel;
+      if (fraudAlertTitle) fraudAlertTitle.textContent = 'PRE-ATTACK FRAUD WARNING';
+      if (fraudAlertMessage) fraudAlertMessage.textContent = fraudReport.alerts[0].message;
+      fraudAlertBanner.onclick = () => {
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) {
+          const dashboardUrl = chrome.runtime.getURL(`src/ui/dashboard/dashboard.html?tab=tab-fraud${activeTab ? `&tabId=${activeTab.id}` : ''}`);
+          chrome.tabs.create({ url: dashboardUrl });
+        } else {
+          window.open('../dashboard/dashboard.html?tab=tab-fraud', '_blank');
+        }
+      };
+    }
 
     // In-Flight Database/Secret Leaks
     const detectedLeaks = LeakDetector.detect(session);
@@ -262,22 +304,88 @@ document.addEventListener('DOMContentLoaded', async () => {
       infraBadgesContainer.innerHTML = '<span class="text-muted" style="font-size:11px;">Awaiting response headers</span>';
     }
 
-    // Storage
+    // Storage & Live Security Score + Top Findings
     const lsCount = session.runtime && session.runtime.storage ? session.runtime.storage.localStorageCount : 0;
     storageMetric.textContent = `${lsCount} LocalStorage Keys`;
 
-    // Query cookies directly via chrome.cookies
-    if (session.url && session.url.startsWith('http')) {
-      if (typeof chrome !== 'undefined' && chrome.cookies && chrome.cookies.getAll) {
-        chrome.cookies.getAll({ url: session.url }, (cookies) => {
-          const count = cookies ? cookies.length : 0;
-          cookieMetric.textContent = `${count} Cookies`;
-        });
-      } else {
-        cookieMetric.textContent = '0 Cookies';
+    const popupScoreBadge = document.getElementById('popupScoreBadge');
+    const popupFindingsList = document.getElementById('popupFindingsList');
+    const popupHeaderWarn = document.getElementById('popupHeaderWarn');
+    const btnPopupReloadScan = document.getElementById('btnPopupReloadScan');
+
+    if (btnPopupReloadScan && activeTab) {
+      btnPopupReloadScan.onclick = async () => {
+        if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.reload) {
+          btnPopupReloadScan.textContent = 'Reloading...';
+          btnPopupReloadScan.disabled = true;
+          await chrome.tabs.reload(activeTab.id);
+          window.close();
+        }
+      };
+    }
+
+    const renderPopupSecurity = (cookies = []) => {
+      cookieMetric.textContent = `${cookies.length} Cookie${cookies.length === 1 ? '' : 's'}`;
+      const sec = SecurityAnalyzer.analyze(session, cookies);
+
+      if (popupHeaderWarn) {
+        popupHeaderWarn.style.display = (session.url && session.url.startsWith('http') && sec.assessmentState !== 'ASSESSED') ? 'flex' : 'none';
       }
+
+      if (popupScoreBadge) {
+        if (sec.score === null) {
+          popupScoreBadge.textContent = 'Awaiting Headers';
+          popupScoreBadge.className = 'badge badge-amber';
+        } else {
+          const cls = sec.score >= 85 ? 'badge-emerald' : (sec.score >= 70 ? 'badge-cyan' : (sec.score >= 50 ? 'badge-amber' : 'badge-rose'));
+          popupScoreBadge.textContent = `Grade ${sec.grade} · ${sec.score}/100`;
+          popupScoreBadge.className = `badge ${cls}`;
+        }
+      }
+
+      if (popupFindingsList) {
+        const sevRank = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
+        const topFindings = [...(sec.findings || [])]
+          .filter(f => f.severity !== 'INFO')
+          .sort((a, b) => (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9))
+          .slice(0, 3);
+
+        if (topFindings.length === 0) {
+          popupFindingsList.innerHTML = `<span class="empty-state-text">${sec.assessmentState === 'ASSESSED' ? 'No medium/high issues observed on this view.' : 'Reload tab to evaluate full response headers.'}</span>`;
+        } else {
+          popupFindingsList.innerHTML = '';
+          topFindings.forEach(f => {
+            const row = document.createElement('div');
+            row.className = 'popup-finding-row';
+            const cls = (f.severity === 'CRITICAL' || f.severity === 'HIGH') ? 'badge-rose' : (f.severity === 'MEDIUM' ? 'badge-amber' : 'badge-cyan');
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'popup-finding-title';
+            titleSpan.title = String(f.title || '');
+            titleSpan.textContent = String(f.title || '');
+            const sevSpan = document.createElement('span');
+            sevSpan.className = `badge ${cls}`;
+            sevSpan.textContent = String(f.severity || 'INFO');
+            row.appendChild(titleSpan);
+            row.appendChild(sevSpan);
+            row.onclick = () => {
+              const targetTab = (f.cwe === 'CWE-352' || f.cwe === 'CWE-601' || f.cwe === 'CWE-918' || String(f.id || '').startsWith('AI_')) ? 'tab-defense' : 'tab-security';
+              if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) {
+                chrome.tabs.create({ url: chrome.runtime.getURL(`src/ui/dashboard/dashboard.html?tab=${targetTab}${activeTab ? `&tabId=${activeTab.id}` : ''}`) });
+              }
+            };
+            popupFindingsList.appendChild(row);
+          });
+        }
+      }
+    };
+
+    // Query cookies directly via chrome.cookies
+    if (session.url && session.url.startsWith('http') && typeof chrome !== 'undefined' && chrome.cookies && chrome.cookies.getAll) {
+      chrome.cookies.getAll({ url: session.url }, (cookies) => {
+        renderPopupSecurity(cookies || []);
+      });
     } else {
-      cookieMetric.textContent = '0 Cookies';
+      renderPopupSecurity([]);
     }
   } catch (err) {
     console.error('Failed to load session data in popup:', err);

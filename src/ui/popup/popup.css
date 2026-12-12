@@ -208,3 +208,55 @@ body {
 .btn-dashboard:active {
   transform: translateY(0);
 }
+
+.popup-finding-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  cursor: pointer;
+}
+.popup-finding-row:hover {
+  border-color: var(--accent);
+}
+.popup-finding-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.popup-header-warn {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+.btn-mini-reload {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--accent);
+  background: var(--bg-base);
+  color: var(--accent);
+  cursor: pointer;
+}
+.btn-mini-reload:hover {
+  background: var(--accent);
+  color: #ffffff;
+}

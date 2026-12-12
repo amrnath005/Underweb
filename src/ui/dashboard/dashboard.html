@@ -74,6 +74,7 @@
           </svg>
           Export
         </button>
+        <button id="btnExportHtmlDossier" class="btn btn-outline btn-sm" title="Download Standalone HTML Security Audit Dossier">HTML Dossier</button>
       </div>
     </header>
 
@@ -98,6 +99,51 @@
         </button>
         <button class="nav-item" data-tab="tab-security">
           <span class="nav-num">05</span> Security & Privacy
+        </button>
+        <button class="nav-item" data-tab="tab-bounty">
+          <span class="nav-num">06</span> Bug Bounty Hub
+        </button>
+        <button class="nav-item" data-tab="tab-openapi">
+          <span class="nav-num">07</span> OpenAPI Studio
+        </button>
+        <button class="nav-item" data-tab="tab-graphql">
+          <span class="nav-num">08</span> GraphQL Harvester
+        </button>
+        <button class="nav-item" data-tab="tab-sri">
+          <span class="nav-num">09</span> SRI Supply Chain
+        </button>
+        <button class="nav-item" data-tab="tab-websocket">
+          <span class="nav-num">10</span> WebSocket Telemetry
+        </button>
+        <button class="nav-item" data-tab="tab-storage">
+          <span class="nav-num">11</span> Storage & Tokens
+        </button>
+        <button class="nav-item" data-tab="tab-isolation">
+          <span class="nav-num">12</span> Origin Isolation
+        </button>
+        <button class="nav-item" data-tab="tab-idor">
+          <span class="nav-num">13</span> Auth Diff Studio
+        </button>
+        <button class="nav-item" data-tab="tab-fraud">
+          <span class="nav-num">14</span> Fraud Shield
+        </button>
+        <button class="nav-item" data-tab="tab-jsast">
+          <span class="nav-num">15</span> JS AST Auditor
+        </button>
+        <button class="nav-item" data-tab="tab-oauth">
+          <span class="nav-num">16</span> OAuth & OIDC
+        </button>
+        <button class="nav-item" data-tab="tab-swcache">
+          <span class="nav-num">17</span> SW & Cache
+        </button>
+        <button class="nav-item" data-tab="tab-history">
+          <span class="nav-num">18</span> History & Diff
+        </button>
+        <button class="nav-item" data-tab="tab-compliance">
+          <span class="nav-num">19</span> Compliance & API3
+        </button>
+        <button class="nav-item" data-tab="tab-defense">
+          <span class="nav-num">20</span> Defense Surface
         </button>
 
         <div class="sidebar-footer-scorpion">
@@ -144,7 +190,24 @@
             </div>
             <div class="metric-tile">
               <span class="tile-label">Security Grade</span>
-              <span class="tile-val" id="ovSecurityGrade">A</span>
+              <span class="tile-val" id="ovSecurityGrade">&mdash;</span>
+            </div>
+            <div class="metric-tile">
+              <span class="tile-label">Audit Flow</span>
+              <span class="tile-val" id="ovWeakStages">0 / 7</span>
+            </div>
+            <div class="metric-tile">
+              <span class="tile-label">Fraud Shield</span>
+              <span class="tile-val" id="ovFraudRisk">SAFE</span>
+            </div>
+          </div>
+
+          <div id="ovPartialBanner" class="card" style="display: none; margin-bottom: 14px; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.08);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 14px; flex-wrap:wrap;">
+              <div style="font-size:12px;">
+                <strong>Partial Telemetry Mode:</strong> Document HTTP response headers (CSP, HSTS, X-Frame-Options) were not captured yet because this tab loaded before Underweb started listening.
+              </div>
+              <button id="btnOvReloadTab" class="btn btn-primary btn-sm">Reload Target Tab &amp; Capture Headers</button>
             </div>
           </div>
 
@@ -153,7 +216,7 @@
             <div class="card dna-card">
               <div class="card-header">
                 <span class="card-title">Complexity Vector</span>
-                <span class="badge badge-amber" id="dnaScoreBadge">Balanced</span>
+                <span class="badge badge-neutral" id="dnaScoreBadge">Pending</span>
               </div>
               <div class="dna-canvas-wrap">
                 <canvas id="dnaCanvas" width="320" height="230"></canvas>
@@ -163,19 +226,29 @@
             <div class="card arch-card">
               <div class="card-header">
                 <span class="card-title">Inferred System Archetype</span>
-                <span class="badge badge-green" id="archConfidenceBadge">High Confidence</span>
+                <span class="badge badge-neutral" id="archConfidenceBadge">Observing</span>
               </div>
               <div class="arch-body">
-                <div class="arch-name" id="inferredArchName">Server-Side Rendered (SSR) Hydrated App</div>
-                <p class="arch-expl" id="inferredArchExpl">Hydrated client JavaScript takes over an initial server-rendered HTML document, orchestrating API data flow.</p>
+                <div class="arch-name" id="inferredArchName">Awaiting Tab Telemetry...</div>
+                <p class="arch-expl" id="inferredArchExpl">Browse or reload the target tab to synthesize architecture signals, runtime globals, and API traffic.</p>
                 <div class="arch-signals-box">
                   <div class="signals-title">Observable Substrate Signals</div>
                   <ul id="archSignalsList" class="signals-list">
-                    <li>Initial document markup contains pre-rendered DOM</li>
-                    <li>Hydration payload detected in window script tag</li>
+                    <li>Waiting for passive DOM and network telemetry...</li>
                   </ul>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- Live Top Security Findings & Weak Spots -->
+          <div class="card" style="margin-bottom: 14px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title">Live Top Security Findings &amp; Weak Spots</span>
+              <span class="badge badge-neutral" id="ovTopRisksBadge">0 Findings</span>
+            </div>
+            <div id="ovTopRisksList" style="padding:12px; display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--text-secondary);">
+              Awaiting passive telemetry inspection...
             </div>
           </div>
 
@@ -278,6 +351,7 @@
             <div class="graph-actions">
               <button id="btnRunDijkstra" class="btn btn-outline btn-sm">Path to Tracker</button>
               <button id="btnRunCentrality" class="btn btn-outline btn-sm">Centrality Bridges</button>
+              <button id="btnSimulateHardening" class="btn btn-primary btn-sm">Simulate Hardening</button>
               <button id="btnFitGraph" class="btn btn-outline btn-sm">Fit View</button>
               <button id="btnExportMermaid" class="btn btn-outline btn-sm" title="Export Mermaid Markdown">Mermaid</button>
               <button id="btnExportSvg" class="btn btn-outline btn-sm" title="Export Vector SVG">SVG</button>
@@ -306,6 +380,7 @@
               </div>
             </div>
           </div>
+          <div id="graphHardeningOverlay" class="card" style="display:none; margin-top:12px; border-left:3px solid #10b981;"></div>
         </section>
 
         <!-- 05. SECURITY & PRIVACY AUDIT -->
@@ -408,6 +483,123 @@
               <div id="projectTreeContainer" style="padding: 12px; max-height: 420px; overflow-y: auto;"></div>
             </div>
 
+            <!-- 7-Stage Security Researcher Audit Flow -->
+            <div class="card" id="auditFlowCard" style="margin-top: 12px; border-left: 3px solid #6366f1;">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                  <span class="card-title">7-Stage Security Audit Flow Checklist</span>
+                  <p style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
+                    Systematic researcher workflow covering surface mapping, hydration leaks, auth, IDOR, DOM trust, cache, and fraud.
+                  </p>
+                </div>
+                <span id="auditFlowSummaryBadge" class="badge badge-neutral">0 / 7 Weak</span>
+              </div>
+              <div id="auditFlowContainer" style="padding: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px;"></div>
+            </div>
+
+            <!-- Cloud Assets & Click-to-API Causal Chains -->
+            <div class="card" id="cloudAndCausalCard" style="margin-top: 12px; border-left: 3px solid #06b6d4;">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="card-title">Cloud Assets, Subdomains &amp; Click-to-API Causal Tracer</span>
+                <span id="cloudCausalBadge" class="badge badge-neutral">0 Assets / 0 Chains</span>
+              </div>
+              <div style="padding: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;">
+                <div>
+                  <h4 style="font-size: 12px; margin: 0 0 6px 0; color: var(--text-secondary);">Discovered Cloud Buckets &amp; Subdomains</h4>
+                  <div id="cloudAssetsList" style="font-size: 11.5px; max-height: 180px; overflow-y: auto; background: var(--bg-muted); padding: 8px; border-radius: 4px;">No cloud buckets or subdomains harvested yet.</div>
+                </div>
+                <div>
+                  <h4 style="font-size: 12px; margin: 0 0 6px 0; color: var(--text-secondary);">UI Click &rarr; Triggered API Causal Chains</h4>
+                  <div id="clickCausalList" style="font-size: 11.5px; max-height: 180px; overflow-y: auto; background: var(--bg-muted); padding: 8px; border-radius: 4px;">No UI-to-API causal chains recorded yet.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Weakest Links & Exact Fix Blueprints -->
+            <div class="card" id="fixBlueprintsCard" style="margin-top: 12px; border-left: 3px solid #f59e0b;">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                  <span class="card-title">Weakest Links &amp; Exact Fix Blueprints</span>
+                  <p style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
+                    Pinpoints each weak section, explains how attackers abuse it, and provides copy-paste patches.
+                  </p>
+                </div>
+                <span id="fixBlueprintsBadge" class="badge badge-neutral">0 Blueprints</span>
+              </div>
+              <div id="fixBlueprintsContainer" style="padding: 12px; display: flex; flex-direction: column; gap: 10px;"></div>
+            </div>
+
+            <!-- One-Click Stack-Tailored Hardening Pack -->
+            <div class="card" id="hardeningPackCard" style="margin-top: 12px; border-left: 3px solid #10b981;">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div>
+                  <span class="card-title">One-Click Hardening Pack Generator</span>
+                  <p style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
+                    Compiles missing security headers &amp; isolation policies tailored to your detected stack.
+                  </p>
+                </div>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                  <select id="hardeningPlatformSelect" class="select-filter" style="font-size: 11px; padding: 3px 8px;">
+                    <option value="auto">Auto-Detected Stack</option>
+                    <option value="nginx">Nginx (.conf)</option>
+                    <option value="vercel">Vercel (vercel.json)</option>
+                    <option value="netlify">Netlify (_headers)</option>
+                    <option value="nextjs">Next.js (next.config.js)</option>
+                    <option value="express">Express.js Middleware</option>
+                  </select>
+                  <button id="btnCopyHardeningPack" class="btn btn-sm btn-outline" style="font-size: 11px;">Copy Config</button>
+                  <button id="btnDownloadHardeningPack" class="btn btn-sm btn-primary" style="font-size: 11px;">Download</button>
+                </div>
+              </div>
+              <div style="padding: 12px;">
+                <pre id="hardeningPackPreview" style="margin: 0; background: var(--bg-muted); padding: 10px; border-radius: 6px; font-size: 11.5px; font-family: monospace; overflow-x: auto; white-space: pre-wrap; max-height: 240px;"></pre>
+              </div>
+            </div>
+
+            <!-- Covert Browser Fingerprinting & Defensive Media Hygiene -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px;">
+              <div class="card">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="card-title">Covert Browser Fingerprinting Audit</span>
+                  <span id="fpRiskBadge" class="badge badge-emerald">NONE</span>
+                </div>
+                <div id="fpVectorsList" style="padding: 12px; font-size: 12px;">No fingerprinting probes detected.</div>
+              </div>
+              <div class="card">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="card-title">Creator Media-Delivery Hygiene (Redacted)</span>
+                  <span id="mediaHygieneBadge" class="badge badge-emerald">Clean</span>
+                </div>
+                <div id="mediaHygieneList" style="padding: 12px; font-size: 12px;">No media-delivery caching or client entitlement flaws observed.</div>
+              </div>
+            </div>
+
+            <!-- XSS Blast-Radius Calculator & Opt-In DNS/CT Email-Spoof Audit -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px;">
+              <div class="card" style="border-left: 3px solid #ef4444;">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="card-title">XSS &amp; Compromise Blast-Radius Calculator</span>
+                  <span id="blastRiskTierBadge" class="badge badge-emerald">CONTAINED</span>
+                </div>
+                <div style="padding: 12px;">
+                  <div style="font-size: 13px; font-weight: 700; margin-bottom: 6px;">Blast Score: <span id="blastScoreValue">0 / 100</span></div>
+                  <div id="blastImpactsList" style="font-size: 11.5px; color: var(--text-secondary);">Client-side exposure contained.</div>
+                </div>
+              </div>
+              <div class="card" style="border-left: 3px solid #3b82f6;">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                  <span class="card-title">Opt-In DNS Spoof (SPF/DMARC/CAA) &amp; CT Logs</span>
+                  <div style="display: flex; gap: 6px; align-items: center;">
+                    <span id="dnsSpoofStatusBadge" class="badge badge-neutral">Not Queried</span>
+                    <button id="btnRunDnsAudit" class="btn btn-sm btn-primary" style="font-size: 10.5px; padding: 2px 8px;">Run DNS &amp; CT Check</button>
+                  </div>
+                </div>
+                <div id="dnsCtResultsBox" style="padding: 12px; font-size: 11.5px; color: var(--text-secondary);">
+                  Click "Run DNS &amp; CT Check" to passively query Cloudflare DoH (SPF, DMARC, CAA) and Certificate Transparency logs for this domain. Zero background DNS lookups run without opt-in.
+                </div>
+              </div>
+            </div>
+
             <!-- Findings List -->
             <div class="card" style="margin-top: 12px;">
               <div class="card-header">
@@ -446,8 +638,889 @@
             </div>
           </div>
         </section>
+ 
+        <!-- 06. BUG BOUNTY HUB -->
+        <section id="tab-bounty" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Offensive Recon & Bug Bounty Exposure Hub</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Vulnerability triage with CVSS ratings, presigned cloud exposures, parameter sinks, and 1-click Markdown disclosure reports.
+                </p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button id="btnGenerateAllHackerOne" class="btn btn-outline btn-sm">HackerOne Dossier</button>
+                <button id="btnGenerateAllBugcrowd" class="btn btn-outline btn-sm">Bugcrowd Dossier</button>
+                <button id="btnGenerateAllIntigriti" class="btn btn-outline btn-sm">Intigriti Dossier</button>
+              </div>
+            </div>
+          </div>
 
-      </main>
+          <!-- SUB-PANEL 1: Findings Triage with CVSS ratings -->
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title">Vulnerability Triage & CVSS Ratings</span>
+              <span id="bountyFindingCountBadge" class="badge badge-rose">0 Findings</span>
+            </div>
+            <div id="bountyTriageList" class="privacy-list" style="max-height: 380px; overflow-y: auto;">
+              <p class="text-muted" style="padding: 12px; font-size: 12px;">Zero exploitable security leaks or exposed vulnerabilities observed yet.</p>
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 2: Presigned Cloud Storage & Exposed Documents table -->
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title">Presigned Cloud Storage URLs & Exposed Documents</span>
+              <span id="bountyExposedAssetsCountBadge" class="badge badge-amber">0 Assets</span>
+            </div>
+            <div style="overflow-x: auto; max-height: 280px;">
+              <table class="table-striped" style="width: 100%; font-size: 12px; border-collapse: collapse;">
+                <thead>
+                  <tr style="border-bottom: 1px solid var(--border); text-align: left; background: var(--bg-muted);">
+                    <th style="padding: 8px 12px;">Type / Provider</th>
+                    <th style="padding: 8px 12px;">Resource Path / URL</th>
+                    <th style="padding: 8px 12px;">Expires / Lifespan</th>
+                    <th style="padding: 8px 12px;">Cache-Control</th>
+                    <th style="padding: 8px 12px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="bountyExposedAssetsTbody">
+                  <tr>
+                    <td colspan="5" style="padding: 12px; text-align: center; color: var(--text-secondary);">No presigned cloud URLs or sensitive documents observed in transit.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 3: Parameter Attack Surface Matrix -->
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title">Parameter Attack Surface Matrix (IDOR, SSRF, Auth, Debug, DOM)</span>
+              <span id="bountyParamCountBadge" class="badge badge-cyan">0 Parameters</span>
+            </div>
+            <div style="overflow-x: auto; max-height: 320px;">
+              <table class="table-striped" style="width: 100%; font-size: 12px; border-collapse: collapse;">
+                <thead>
+                  <tr style="border-bottom: 1px solid var(--border); text-align: left; background: var(--bg-muted);">
+                    <th style="padding: 8px 12px;">Sink Category</th>
+                    <th style="padding: 8px 12px;">Parameter Name</th>
+                    <th style="padding: 8px 12px;">Observed Endpoint</th>
+                    <th style="padding: 8px 12px;">Observed Value</th>
+                    <th style="padding: 8px 12px;">Source</th>
+                    <th style="padding: 8px 12px;">Associated CWE</th>
+                  </tr>
+                </thead>
+                <tbody id="bountyParamTbody">
+                  <tr>
+                    <td colspan="6" style="padding: 12px; text-align: center; color: var(--text-secondary);">No candidate attack surface parameters discovered in requests or forms.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 4: PostMessage & Cross-Window Security Matrix -->
+          <div class="card" style="margin-bottom: 16px; border-left: 3px solid #8b5cf6;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="card-title">PostMessage & Cross-Window Security Matrix</span>
+                <span id="postMessageRiskBadge" class="badge badge-neutral">0 Listeners</span>
+                <span id="postMessageWildcardBadge" class="badge badge-amber" style="display: none;">Wildcard Dispatch</span>
+              </div>
+            </div>
+
+            <!-- Listeners Table -->
+            <div style="padding: 12px;">
+              <h4 style="font-size: 12px; margin: 0 0 8px 0; color: var(--text-secondary);">Registered Message Event Listeners & Origin Validation Audit</h4>
+              <div style="overflow-x: auto; max-height: 240px;">
+                <table class="table-striped" style="width: 100%; font-size: 11.5px; border-collapse: collapse;">
+                  <thead>
+                    <tr style="border-bottom: 1px solid var(--border); text-align: left; background: var(--bg-muted);">
+                      <th style="padding: 6px 10px;">Listener ID</th>
+                      <th style="padding: 6px 10px;">Origin Check</th>
+                      <th style="padding: 6px 10px;">Validation Type</th>
+                      <th style="padding: 6px 10px;">Handler Code Snippet</th>
+                      <th style="padding: 6px 10px;">Tainted Sinks</th>
+                      <th style="padding: 6px 10px;">Risk Level</th>
+                    </tr>
+                  </thead>
+                  <tbody id="postMessageListenersTbody">
+                    <tr>
+                      <td colspan="6" style="padding: 10px; text-align: center; color: var(--text-secondary);">No window message listeners observed.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Outbound Dispatches & Iframes Grid -->
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 14px;">
+                <!-- Outbound postMessage Calls -->
+                <div>
+                  <h4 style="font-size: 12px; margin: 0 0 8px 0; color: var(--text-secondary);">Outbound postMessage Calls & Target Origins</h4>
+                  <div style="overflow-x: auto; max-height: 180px;">
+                    <table class="table-striped" style="width: 100%; font-size: 11.5px; border-collapse: collapse;">
+                      <thead>
+                        <tr style="border-bottom: 1px solid var(--border); text-align: left; background: var(--bg-muted);">
+                          <th style="padding: 6px 8px;">Target Origin</th>
+                          <th style="padding: 6px 8px;">Wildcard (*)</th>
+                          <th style="padding: 6px 8px;">Payload Preview</th>
+                        </tr>
+                      </thead>
+                      <tbody id="postMessageDispatchesTbody">
+                        <tr>
+                          <td colspan="3" style="padding: 8px; text-align: center; color: var(--text-secondary);">No outbound postMessage calls recorded.</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Embedded Iframes & Sandbox Integrity -->
+                <div>
+                  <h4 style="font-size: 12px; margin: 0 0 8px 0; color: var(--text-secondary);">Embedded Iframes & Sandbox Policy</h4>
+                  <div style="overflow-x: auto; max-height: 180px;">
+                    <table class="table-striped" style="width: 100%; font-size: 11.5px; border-collapse: collapse;">
+                      <thead>
+                        <tr style="border-bottom: 1px solid var(--border); text-align: left; background: var(--bg-muted);">
+                          <th style="padding: 6px 8px;">Frame Source</th>
+                          <th style="padding: 6px 8px;">Sandbox Flags</th>
+                          <th style="padding: 6px 8px;">Posture</th>
+                        </tr>
+                      </thead>
+                      <tbody id="postMessageIframesTbody">
+                        <tr>
+                          <td colspan="3" style="padding: 8px; text-align: center; color: var(--text-secondary);">No iframes detected in DOM.</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 07. OPENAPI 3.1 STUDIO -->
+        <section id="tab-openapi" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">OpenAPI 3.1 & REST API Schema Studio</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Automatically synthesized API specifications reverse-engineered from legitimate browser traffic.
+                </p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button id="btnDownloadOpenApiYaml" class="btn btn-primary btn-sm">Download openapi.yaml</button>
+                <button id="btnDownloadOpenApiJson" class="btn btn-outline btn-sm">Download openapi.json</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:12px; margin-bottom:14px;">
+            <div class="card" style="padding:14px;">
+              <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:700;">Discovered Endpoints</span>
+              <div id="openapiEndpointsCount" style="font-size:22px; font-weight:700; margin-top:4px;">0</div>
+            </div>
+            <div class="card" style="padding:14px;">
+              <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:700;">Inferred Operations</span>
+              <div id="openapiOperationsCount" style="font-size:22px; font-weight:700; margin-top:4px; color:#38bdf8;">0</div>
+            </div>
+            <div class="card" style="padding:14px;">
+              <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:700;">Target Host</span>
+              <div id="openapiHostName" style="font-size:15px; font-weight:700; margin-top:8px; font-family:monospace;">-</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Synthesized OpenAPI 3.1.0 Specification (YAML Preview)</span>
+            </div>
+            <pre id="openapiYamlPreview" style="background:var(--bg-muted, #1e1e2e); color:var(--text-primary, #cdd6f4); padding:14px; border-radius:6px; overflow-x:auto; max-height:480px; font-size:12px; font-family:monospace; line-height:1.5; white-space:pre-wrap;"># OpenAPI specification will generate automatically as API requests are observed.</pre>
+          </div>
+        </section>
+
+        <!-- 08. GRAPHQL HARVESTER -->
+        <section id="tab-graphql" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">GraphQL Query & Schema Harvester</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Cataloged GraphQL endpoints, queries, mutations, subscriptions, and requested field topologies.
+                </p>
+              </div>
+              <span id="graphqlTotalCountBadge" class="badge badge-cyan">0 Operations</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Captured GraphQL Operations</span>
+            </div>
+            <div style="overflow-x:auto; max-height:420px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px;">Type</th>
+                    <th style="padding:8px 12px;">Operation Name</th>
+                    <th style="padding:8px 12px;">Endpoint</th>
+                    <th style="padding:8px 12px;">Fields / Types</th>
+                    <th style="padding:8px 12px;">Variables</th>
+                  </tr>
+                </thead>
+                <tbody id="graphqlOperationsTbody">
+                  <tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No GraphQL operations observed yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 09. SRI SUPPLY CHAIN AUDITOR -->
+        <section id="tab-sri" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Subresource Integrity (SRI) & Supply Chain Matrix</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Auditing cryptographic hashes on external scripts and stylesheets to defend against CDN compromises & Magecart attacks.
+                </p>
+              </div>
+              <span id="sriCoverageBadge" class="badge badge-emerald">100% Covered</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">External Dependency & Subresource Audit Table</span>
+            </div>
+            <div style="overflow-x:auto; max-height:420px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px;">Type</th>
+                    <th style="padding:8px 12px;">Domain / Origin</th>
+                    <th style="padding:8px 12px;">Resource URL</th>
+                    <th style="padding:8px 12px;">SRI Hash Algorithm</th>
+                    <th style="padding:8px 12px;">Supply Chain Risk</th>
+                  </tr>
+                </thead>
+                <tbody id="sriResourcesTbody">
+                  <tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No external scripts or stylesheets observed.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. WEBSOCKET TELEMETRY -->
+        <section id="tab-websocket" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">WebSocket (wss://) & Real-Time Protocol Inspector</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Active full-duplex socket handshakes, subprotocols, and Cross-Site WebSocket Hijacking (CSWSH) defenses.
+                </p>
+              </div>
+              <span id="websocketCountBadge" class="badge badge-cyan">0 Sockets</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Live WebSocket Connections</span>
+            </div>
+            <div style="overflow-x:auto; max-height:420px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px;">Protocol</th>
+                    <th style="padding:8px 12px;">Subprotocol</th>
+                    <th style="padding:8px 12px;">Connection URL</th>
+                    <th style="padding:8px 12px;">Encryption</th>
+                    <th style="padding:8px 12px;">Origin Protection</th>
+                  </tr>
+                </thead>
+                <tbody id="websocketTbody">
+                  <tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No active WebSocket connections established.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 11. STORAGE & TOKEN MATRIX -->
+        <section id="tab-storage" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Web Storage & Client Token Integrity Auditor</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Auditing JWT token lifecycles, signature algorithms, and cleartext secrets in localStorage/sessionStorage.
+                </p>
+              </div>
+              <span id="storageRiskBadge" class="badge badge-neutral">Clean Storage</span>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap:14px;">
+            <!-- JWT Tokens Table -->
+            <div class="card">
+              <div class="card-header"><span class="card-title">Observable JWT Tokens</span></div>
+              <div style="overflow-x:auto; max-height:300px;">
+                <table class="table-striped" style="width:100%; font-size:11.5px; border-collapse:collapse;">
+                  <thead>
+                    <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                      <th style="padding:6px 10px;">Source</th>
+                      <th style="padding:6px 10px;">Algorithm</th>
+                      <th style="padding:6px 10px;">Subject</th>
+                      <th style="padding:6px 10px;">Expires</th>
+                      <th style="padding:6px 10px;">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="storageJwtTbody">
+                    <tr><td colspan="5" style="padding:10px; text-align:center; color:var(--text-secondary);">No JWTs detected in cookies or storage.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Client Storage Keys Table -->
+            <div class="card">
+              <div class="card-header"><span class="card-title">Client Storage Keys & Pattern Audit</span></div>
+              <div style="overflow-x:auto; max-height:300px;">
+                <table class="table-striped" style="width:100%; font-size:11.5px; border-collapse:collapse;">
+                  <thead>
+                    <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                      <th style="padding:6px 10px;">Storage Key</th>
+                      <th style="padding:6px 10px;">Store Type</th>
+                      <th style="padding:6px 10px;">Classification</th>
+                    </tr>
+                  </thead>
+                  <tbody id="storageKeysTbody">
+                    <tr><td colspan="3" style="padding:10px; text-align:center; color:var(--text-secondary);">No storage keys present.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- SSR Hydration & Client-State Leaks Table -->
+          <div class="card" style="margin-top: 14px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title">SSR Hydration &amp; Client-State Leaks (__NEXT_DATA__ / __NUXT__ / Redux)</span>
+              <span id="hydrationLeakBadge" class="badge badge-neutral">0 Leaks</span>
+            </div>
+            <div style="overflow-x:auto; max-height:260px;">
+              <table class="table-striped" style="width:100%; font-size:11.5px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:6px 10px;">State Path</th>
+                    <th style="padding:6px 10px; width:130px;">Category</th>
+                    <th style="padding:6px 10px;">Preview</th>
+                  </tr>
+                </thead>
+                <tbody id="hydrationLeaksTbody">
+                  <tr><td colspan="3" style="padding:10px; text-align:center; color:var(--text-secondary);">No SSR hydration state leaks detected.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 12. ORIGIN ISOLATION & CORS -->
+        <section id="tab-isolation" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Origin Isolation, COOP/COEP & CORS Defense Matrix</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Auditing Cross-Origin Resource Sharing trust boundaries, Spectre-mitigation policies, and credentialed reflection risks.
+                </p>
+              </div>
+              <span id="isolationStatusBadge" class="badge badge-emerald">Isolated</span>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:12px; margin-bottom:14px;">
+            <div class="card" style="padding:14px;">
+              <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:700;">COOP (Opener Policy)</span>
+              <div id="isolationCoopVal" style="font-size:13px; font-weight:700; margin-top:6px; font-family:monospace;">Not Configured</div>
+            </div>
+            <div class="card" style="padding:14px;">
+              <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:700;">COEP (Embedder Policy)</span>
+              <div id="isolationCoepVal" style="font-size:13px; font-weight:700; margin-top:6px; font-family:monospace;">Not Configured</div>
+            </div>
+            <div class="card" style="padding:14px;">
+              <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:700;">CORP (Resource Policy)</span>
+              <div id="isolationCorpVal" style="font-size:13px; font-weight:700; margin-top:6px; font-family:monospace;">Not Configured</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><span class="card-title">Observed CORS Endpoint Policies</span></div>
+            <div style="overflow-x:auto; max-height:360px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px;">Endpoint URL</th>
+                    <th style="padding:8px 12px;">Allow-Origin (ACAO)</th>
+                    <th style="padding:8px 12px;">Allow-Credentials (ACAC)</th>
+                    <th style="padding:8px 12px;">Risk Assessment</th>
+                  </tr>
+                </thead>
+                <tbody id="isolationCorsTbody">
+                  <tr><td colspan="4" style="padding:12px; text-align:center; color:var(--text-secondary);">No CORS response headers observed.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+ 
+         <!-- 13. AUTHORIZATION & IDOR STATE-DIFF STUDIO -->
+         <section id="tab-idor" class="tab-panel">
+           <div class="card" style="margin-bottom: 16px;">
+             <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+               <div>
+                 <span class="card-title" style="font-size:15px; font-weight:700;">Authorization & IDOR State-Diff Studio</span>
+                 <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                   Broken Object Level Authorization (BOLA / IDOR, CWE-639) & Multi-Tenant Access Consistency Analyzer.
+                 </p>
+               </div>
+               <div style="display:flex; gap:8px;">
+                 <span class="badge" id="idorTotalBadge" style="background:var(--accent-subtle); color:var(--accent-primary);">0 Endpoints</span>
+                 <span class="badge" id="idorHighRiskBadge" style="background:rgba(239, 68, 68, 0.15); color:#ef4444;">0 High Susceptibility</span>
+               </div>
+             </div>
+
+             <!-- Metric Highlights -->
+             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-top:14px;">
+               <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                 <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">IDOR Candidates</span>
+                 <div id="idorStatTotal" style="font-size:20px; font-weight:700; color:var(--text-primary); margin-top:4px;">0</div>
+               </div>
+               <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                 <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Mutating Endpoints</span>
+                 <div id="idorStatMutating" style="font-size:20px; font-weight:700; color:#f59e0b; margin-top:4px;">0</div>
+               </div>
+               <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                 <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Sequential Integer IDs</span>
+                 <div id="idorStatSequential" style="font-size:20px; font-weight:700; color:#ef4444; margin-top:4px;">0</div>
+               </div>
+               <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                 <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">High Susceptibility</span>
+                 <div id="idorStatHighRisk" style="font-size:20px; font-weight:700; color:#ec4899; margin-top:4px;">0</div>
+               </div>
+             </div>
+           </div>
+
+           <!-- Candidate IDOR Endpoints Table -->
+           <div class="card" style="margin-bottom: 16px;">
+             <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+               <span class="card-title" style="font-size:13.5px; font-weight:600;">Candidate IDOR & Object-Level Attack Surface</span>
+               <div style="display:flex; gap:6px;">
+                 <button id="btnFilterIdorAll" class="btn btn-sm btn-primary" style="font-size:11px; padding:3px 8px;">All</button>
+                 <button id="btnFilterIdorMutating" class="btn btn-sm btn-outline" style="font-size:11px; padding:3px 8px;">Mutating</button>
+                 <button id="btnFilterIdorSequential" class="btn btn-sm btn-outline" style="font-size:11px; padding:3px 8px;">Sequential</button>
+               </div>
+             </div>
+             <div style="overflow-x:auto; margin-top:10px;">
+               <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                 <thead>
+                   <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                     <th style="padding:8px 12px; width:75px;">Method</th>
+                     <th style="padding:8px 12px;">Route Pattern</th>
+                     <th style="padding:8px 12px; width:130px;">Parameter</th>
+                     <th style="padding:8px 12px; width:130px;">ID Type</th>
+                     <th style="padding:8px 12px; width:100px;">Sensitivity</th>
+                     <th style="padding:8px 12px; width:110px;">Susceptibility</th>
+                     <th style="padding:8px 12px; width:90px; text-align:right;">Actions</th>
+                   </tr>
+                 </thead>
+                 <tbody id="idorEndpointsTbody">
+                   <tr><td colspan="7" style="padding:12px; text-align:center; color:var(--text-secondary);">No candidate IDOR endpoints detected in session traffic.</td></tr>
+                 </tbody>
+               </table>
+             </div>
+           </div>
+
+           <!-- Dual-Session & Differential Analysis Workbench -->
+           <div class="card">
+             <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+               <span class="card-title" style="font-size:13.5px; font-weight:600;">Differential Analysis & Reproduction Workbench</span>
+               <button id="btnCopyIdorCurl" class="btn btn-sm btn-outline" style="font-size:11px; padding:3px 10px;">Copy Multi-Session Curl</button>
+             </div>
+             <p style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">
+               Compare responses between Baseline (Session A) and Secondary Principal (Session B) or Unauthenticated state to detect BOLA/BAC leaks.
+             </p>
+             <div style="margin-top:10px;">
+               <pre id="idorCurlPre" style="background:var(--bg-muted, #1e1e2e); color:var(--text-primary, #cdd6f4); padding:12px; border-radius:6px; overflow-x:auto; max-height:220px; font-size:11.5px; font-family:monospace; line-height:1.45; white-space:pre-wrap; border:1px solid var(--border);">Select an endpoint above or copy the multi-account curl template below to execute an authorized differential test.</pre>
+             </div>
+
+             <!-- Interactive Live Response Diff Workbench -->
+             <div style="margin-top:16px; border-top:1px solid var(--border); padding-top:14px;">
+               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                 <span style="font-size:12.5px; font-weight:600;">Interactive Dual-Session JSON Diff Tester</span>
+                 <button id="btnRunLiveIdorDiff" class="btn btn-sm btn-primary" style="font-size:11px; padding:4px 12px;">Run Live Diff</button>
+               </div>
+               <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                 <div>
+                   <div style="display:flex; gap:6px; align-items:center; margin-bottom:4px;">
+                     <span style="font-size:11px; font-weight:600;">Session A (Owner) Status:</span>
+                     <input id="idorDiffStatusA" type="number" value="200" style="width:65px; font-size:11px; padding:2px 6px;">
+                   </div>
+                   <textarea id="idorDiffBodyA" rows="4" placeholder='{"id": 42, "email": "alice@target.com", "balance": 5000}' style="width:100%; font-family:monospace; font-size:11px; padding:6px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary);"></textarea>
+                 </div>
+                 <div>
+                   <div style="display:flex; gap:6px; align-items:center; margin-bottom:4px;">
+                     <span style="font-size:11px; font-weight:600;">Session B / Anon Status:</span>
+                     <input id="idorDiffStatusB" type="number" value="200" style="width:65px; font-size:11px; padding:2px 6px;">
+                     <label style="font-size:11px;"><input id="idorDiffAnonCheck" type="checkbox"> Anonymous</label>
+                   </div>
+                   <textarea id="idorDiffBodyB" rows="4" placeholder='{"id": 42, "email": "alice@target.com", "balance": 5000}' style="width:100%; font-family:monospace; font-size:11px; padding:6px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary);"></textarea>
+                 </div>
+               </div>
+               <div id="idorLiveDiffResult" style="margin-top:10px; font-size:12px;"></div>
+             </div>
+           </div>
+         </section>
+
+        <!-- 14. PRE-ATTACK FRAUD & PHISHING SHIELD -->
+        <section id="tab-fraud" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Pre-Attack Fraud & Phishing Early-Warning Shield</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Real-time detection of IDN homographs, brand impersonation, cross-origin credential harvesting, and payment skimmers.
+                </p>
+              </div>
+              <span class="badge badge-emerald" id="fraudRiskLevelBadge">SAFE</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-top:14px;">
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Fraud Risk Score</span>
+                <div id="fraudStatScore" style="font-size:20px; font-weight:700; color:var(--text-primary); margin-top:4px;">0 / 100</div>
+              </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Active Alerts</span>
+                <div id="fraudStatAlerts" style="font-size:20px; font-weight:700; color:#ef4444; margin-top:4px;">0</div>
+              </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Sensitive Forms</span>
+                <div id="fraudStatForms" style="font-size:20px; font-weight:700; color:#f59e0b; margin-top:4px;">0</div>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title" style="font-size:13.5px; font-weight:600;">Pre-Attack Threat Alerts</span>
+            </div>
+            <div style="overflow-x:auto; margin-top:10px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px; width:100px;">Severity</th>
+                    <th style="padding:8px 12px; width:180px;">Vector</th>
+                    <th style="padding:8px 12px;">Early-Warning Advisory</th>
+                  </tr>
+                </thead>
+                <tbody id="fraudAlertsTbody">
+                  <tr><td colspan="3" style="padding:12px; text-align:center; color:var(--text-secondary);">No pre-attack fraud indicators detected.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 15. JS AST DEOBFUSCATION & HIDDEN SURFACE -->
+        <section id="tab-jsast" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">JavaScript AST & Hidden Surface Auditor</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Extracts obfuscated execution chains, hidden admin routes, and client-side feature flags.
+                </p>
+              </div>
+              <span class="badge" id="jsAstCountBadge" style="background:var(--accent-subtle); color:var(--accent-primary);">0 Routes</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-top:14px;">
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Obfuscation Hits</span>
+                <div id="jsAstStatObfuscation" style="font-size:20px; font-weight:700; color:#ef4444; margin-top:4px;">0</div>
+              </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Hidden Routes</span>
+                <div id="jsAstStatRoutes" style="font-size:20px; font-weight:700; color:var(--accent-primary); margin-top:4px;">0</div>
+              </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Feature Flags</span>
+                <div id="jsAstStatFlags" style="font-size:20px; font-weight:700; color:#f59e0b; margin-top:4px;">0</div>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title" style="font-size:13.5px; font-weight:600;">Extracted Routes, Flags & Obfuscation</span></div>
+            <div style="overflow-x:auto; margin-top:10px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px; width:130px;">Category</th>
+                    <th style="padding:8px 12px;">Artifact / Route / Flag</th>
+                    <th style="padding:8px 12px;">Source</th>
+                  </tr>
+                </thead>
+                <tbody id="jsAstTbody">
+                  <tr><td colspan="3" style="padding:12px; text-align:center; color:var(--text-secondary);">No obfuscated scripts or hidden routes extracted yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 16. OAUTH 2.0 / OIDC STATE-MACHINE INSPECTOR -->
+        <section id="tab-oauth" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">OAuth 2.0 & OIDC State-Machine Inspector</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Audits PKCE (S256), state CSRF entropy, implicit fragment leaks, and redirect URI security.
+                </p>
+              </div>
+              <span class="badge" id="oauthFlowsBadge" style="background:var(--accent-subtle); color:var(--accent-primary);">0 Flows</span>
+            </div>
+          </div>
+          <div class="card">
+            <div style="overflow-x:auto;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px;">Endpoint</th>
+                    <th style="padding:8px 12px; width:110px;">Response Type</th>
+                    <th style="padding:8px 12px; width:90px;">PKCE</th>
+                    <th style="padding:8px 12px; width:80px;">State</th>
+                    <th style="padding:8px 12px;">Issues</th>
+                  </tr>
+                </thead>
+                <tbody id="oauthFlowsTbody">
+                  <tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No OAuth 2.0 / OIDC handshakes observed in session.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 17. SERVICE WORKER & CACHE DISCREPANCY AUDITOR -->
+        <section id="tab-swcache" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Service Worker & Cache Discrepancy Auditor</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Inventories PWA Service Workers, Web Cache Deception risks (CWE-525), and proxy routing headers.
+                </p>
+              </div>
+              <span class="badge" id="swCacheBadge" style="background:var(--accent-subtle); color:var(--accent-primary);">0 Discrepancies</span>
+            </div>
+          </div>
+          <div class="card">
+            <div style="overflow-x:auto;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px;">URL</th>
+                    <th style="padding:8px 12px; width:180px;">Discrepancy</th>
+                    <th style="padding:8px 12px;">Cache-Control</th>
+                    <th style="padding:8px 12px; width:100px;">Severity</th>
+                  </tr>
+                </thead>
+                <tbody id="swCacheTbody">
+                  <tr><td colspan="4" style="padding:12px; text-align:center; color:var(--text-secondary);">No cache discrepancies or cross-origin workers detected.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 18. SESSION HISTORY & REGRESSION DIFF -->
+        <section id="tab-history" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Session History &amp; Security Regression Diff</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Compare saved IndexedDB site snapshots to track security grade shifts, new vulnerabilities, and 3rd-party drift.
+                </p>
+              </div>
+              <span id="historyDiffStatusBadge" class="badge badge-neutral">Ready</span>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px;">
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px;">
+                <strong style="font-size:12px; color:var(--accent-primary);">Current Session (Site A)</strong>
+                <div id="siteAMetrics" style="margin-top:8px; font-size:12px; line-height:1.6;">No active session loaded.</div>
+              </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <strong style="font-size:12px;">Baseline Snapshot (Site B)</strong>
+                  <select id="compareSelectB" class="select-filter" style="font-size:11px; padding:3px 8px; max-width:220px;">
+                    <option value="">Select a previously inspected site...</option>
+                  </select>
+                </div>
+                <div id="siteBMetrics" style="margin-top:8px; font-size:12px; line-height:1.6; color:var(--text-secondary);">Select a baseline snapshot above to compute security regression delta.</div>
+              </div>
+            </div>
+
+            <div id="sessionDiffResult" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><span class="card-title" style="font-size:13.5px; font-weight:600;">Saved Inspection Snapshots</span></div>
+            <div id="historyTableContainer" style="padding:12px; max-height:320px; overflow-y:auto;"></div>
+          </div>
+        </section>
+
+        <!-- 19. STANDARDS COMPLIANCE, PROTOTYPE POLLUTION & API3 PROFILER -->
+        <section id="tab-compliance" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">Standards Compliance Matrix, Prototype Pollution &amp; API3 Audit</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Maps live posture against OWASP ASVS v4.0, PCI-DSS v4.0 (Req 6.4.3 / 11.6.1), OWASP API3:2023, and CWE-1321.
+                </p>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <span id="compliancePercentBadge" class="badge badge-neutral">0% Compliant</span>
+                <button id="btnExportComplianceDossier" class="btn btn-sm btn-primary" style="font-size:11px;">Download HTML Dossier</button>
+              </div>
+            </div>
+
+            <div style="overflow-x:auto; margin-top:12px;">
+              <table class="table-striped" style="width:100%; font-size:12px; border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                    <th style="padding:8px 12px; width:190px;">Standard</th>
+                    <th style="padding:8px 12px;">Control Requirement</th>
+                    <th style="padding:8px 12px; width:85px;">Status</th>
+                    <th style="padding:8px 12px;">Observed Telemetry</th>
+                  </tr>
+                </thead>
+                <tbody id="complianceTbody">
+                  <tr><td colspan="4" style="padding:12px; text-align:center; color:var(--text-secondary);">Awaiting telemetry evaluation.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px;">
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">Prototype Pollution &amp; Gadget Sinks (CWE-1321)</span>
+                <span id="protoStatusBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="protoList" style="padding:12px; font-size:12px;">No prototype pollution URL vectors, unguarded merges, or Object.prototype pollutions detected.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">OWASP API3 Over-Fetching &amp; Stack Traces</span>
+                <span id="schemaProfilerBadge" class="badge badge-emerald">0 Issues</span>
+              </div>
+              <div style="overflow-x:auto;">
+                <table class="table-striped" style="width:100%; font-size:11.5px; border-collapse:collapse;">
+                  <thead>
+                    <tr style="border-bottom:1px solid var(--border); text-align:left; background:var(--bg-muted);">
+                      <th style="padding:6px 10px;">Type</th>
+                      <th style="padding:6px 10px;">Endpoint</th>
+                      <th style="padding:6px 10px;">Evidence</th>
+                    </tr>
+                  </thead>
+                  <tbody id="schemaProfilerTbody">
+                    <tr><td colspan="3" style="padding:10px; text-align:center; color:var(--text-secondary);">No API3 property leaks or backend stack traces captured.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 20. DEFENSE SURFACE: CSRF, DOM/REDIRECTS, MASKED METADATA & AI -->
+        <section id="tab-defense" class="tab-panel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="card-title" style="font-size:15px; font-weight:700;">CSRF Hygiene, DOM Navigation, Masked Metadata &amp; AI Surface</span>
+                <p style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  Passive checks for missing anti-CSRF tokens (CWE-352), open redirects/clobbering (CWE-601/79), masked metadata exposure (CWE-200), and client AI/LLM integrations.
+                </p>
+              </div>
+              <span id="defenseSurfaceBadge" class="badge badge-emerald">0 Risks</span>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px; margin-bottom:14px;">
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">CSRF &amp; State Mutations (CWE-352)</span>
+                <span id="csrfStatusBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="csrfAuditList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No unprotected POST forms or weak SameSite mutations detected.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">Open Redirect, Tabnabbing &amp; DOM Clobbering</span>
+                <span id="domNavStatusBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="domNavList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No off-origin redirect params, unsafe links, or DOM clobber candidates detected.</div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px;">
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">Page Metadata &amp; Comment Hygiene (Masked)</span>
+                <span id="pageMetadataBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="pageMetadataList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No internal HTML comment leaks or admin metadata serialization detected.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">AI / LLM Client Integration Surface</span>
+                <span id="aiSurfaceBadge" class="badge badge-emerald">0 Findings</span>
+              </div>
+              <div id="aiSurfaceList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No client-side LLM endpoints, serialized system prompts, or raw AI HTML sinks detected.</div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px; margin-top:14px;">
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">SSRF &amp; Internal Target Surface (CWE-918)</span>
+                <span id="ssrfSurfaceBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="ssrfSurfaceList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No cloud metadata targets, private network URIs, or fetch proxy parameters observed.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">Template Sinks &amp; Upload Controls (CWE-1336 / 434)</span>
+                <span id="templateUploadBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="templateUploadList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No unsafe template HTML bindings, CSTI markers, or unrestricted file inputs detected.</div>
+            </div>
+          </div>
+        </section>
+
+       </main>
     </div>
 
     <!-- Evidence Inspector Modal -->
@@ -469,7 +1542,12 @@
           <button id="closeBountyModalBtn" class="btn-close">&times;</button>
         </div>
         <div class="modal-body">
-          <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+          <div style="display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap;">
+            <div style="display: flex; gap: 4px; background: var(--bg-muted); padding: 2px; border-radius: var(--radius-xs); border: 1px solid var(--border);">
+              <button id="btnPlatformH1" class="btn btn-sm btn-primary" style="font-size: 11px; padding: 3px 8px;">HackerOne</button>
+              <button id="btnPlatformBC" class="btn btn-sm btn-outline" style="font-size: 11px; padding: 3px 8px;">Bugcrowd</button>
+              <button id="btnPlatformIntigriti" class="btn btn-sm btn-outline" style="font-size: 11px; padding: 3px 8px;">Intigriti</button>
+            </div>
             <button id="btnCopyBountyMarkdown" class="btn btn-primary btn-sm">Copy Markdown</button>
             <button id="btnDownloadBountyMarkdown" class="btn btn-outline btn-sm">Download .md</button>
             <button id="btnDownloadBountySarif" class="btn btn-outline btn-sm">Download SARIF (.sarif)</button>

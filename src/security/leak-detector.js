@@ -62,6 +62,29 @@ export class LeakDetector {
       return '••••••••';
     }
 
+    if (trimmed.startsWith('AKIA')) {
+      return trimmed.slice(0, 4) + '••••••••' + trimmed.slice(-4);
+    }
+    if (trimmed.startsWith('AIza')) {
+      return trimmed.slice(0, 4) + '••••••••' + trimmed.slice(-4);
+    }
+    if (trimmed.startsWith('ghp_')) {
+      return 'ghp_••••••••' + trimmed.slice(-4);
+    }
+    if (trimmed.startsWith('github_pat_')) {
+      return 'github_pat_••••••••' + trimmed.slice(-4);
+    }
+    if (trimmed.startsWith('xox') && trimmed.includes('-')) {
+      const prefix = trimmed.slice(0, 5);
+      return `${prefix}••••••••${trimmed.slice(-4)}`;
+    }
+    if (trimmed.startsWith('SG.')) {
+      return 'SG.••••••••' + trimmed.slice(-4);
+    }
+    if (trimmed.startsWith('AC') && trimmed.length === 34) {
+      return 'AC••••••••' + trimmed.slice(-4);
+    }
+
     // Long API tokens (keep first 6 and last 4, mask middle)
     const prefix = trimmed.slice(0, 6);
     const suffix = trimmed.slice(-4);
@@ -136,6 +159,16 @@ export class LeakDetector {
       const reqUrl = req.url || '';
       inspectionTargets.push({ source: 'Network Request URL', url: reqUrl, content: reqUrl });
 
+      if (req.requestHeaders) {
+        for (const [hKey, hVal] of Object.entries(req.requestHeaders)) {
+          inspectionTargets.push({
+            source: `Request Header (${hKey})`,
+            url: reqUrl,
+            content: `${hKey}: ${hVal}`
+          });
+        }
+      }
+
       if (req.responseHeaders) {
         for (const [hKey, hVal] of Object.entries(req.responseHeaders)) {
           inspectionTargets.push({
@@ -171,6 +204,29 @@ export class LeakDetector {
           source: `Window Global (${g.name})`,
           url: session.url,
           content: `${g.name} = ${JSON.stringify(g.value)}`
+        });
+      }
+    }
+
+    // Inline scripts and background-fetched first-party JS bundles
+    const inlineScripts = Array.isArray(session.runtime?.inlineScripts) ? session.runtime.inlineScripts : [];
+    inlineScripts.forEach((code, idx) => {
+      if (typeof code === 'string' && code.length > 0) {
+        inspectionTargets.push({
+          source: `Inline Script #${idx + 1}`,
+          url: session.url,
+          content: code
+        });
+      }
+    });
+
+    const fetchedScripts = Array.isArray(session.runtime?.fetchedScripts) ? session.runtime.fetchedScripts : [];
+    for (const fsItem of fetchedScripts) {
+      if (fsItem && typeof fsItem.code === 'string' && fsItem.code.length > 0) {
+        inspectionTargets.push({
+          source: 'Production JS Bundle',
+          url: fsItem.source || session.url,
+          content: fsItem.code
         });
       }
     }
@@ -284,6 +340,16 @@ export class LeakDetector {
         provider: 'AWS'
       },
       {
+        id: 'LEAK_TOKEN_AWS_SECRET_KEY',
+        title: 'Amazon Web Services (AWS) Secret Access Key Leaked',
+        regex: /(?:aws_secret_access_key|aws_secret_key|secret_access_key)[\s:=]+["']?([a-zA-Z0-9/+=]{40})["']?/gi,
+        minEntropy: 3.8,
+        cwe: 'CWE-798',
+        cvss: 9.8,
+        severity: 'CRITICAL',
+        provider: 'AWS'
+      },
+      {
         id: 'LEAK_TOKEN_STRIPE_SECRET_KEY',
         title: 'Stripe Live Secret Key Leaked (Payment Infrastructure)',
         regex: /\b(sk_live_[0-9a-zA-Z]{24,99})\b/g,
@@ -326,12 +392,52 @@ export class LeakDetector {
       {
         id: 'LEAK_TOKEN_GOOGLE_API_KEY',
         title: 'Google Cloud / Gemini API Key Exposed',
-        regex: /\b(AIzaSy[0-9a-zA-Z\-_]{33})\b/g,
-        minEntropy: 3.5,
+        regex: /\b(AIza[0-9A-Za-z\-_]{35})\b/g,
+        minEntropy: 3.2,
         cwe: 'CWE-798',
         cvss: 7.5,
         severity: 'HIGH',
         provider: 'Google Cloud'
+      },
+      {
+        id: 'LEAK_TOKEN_SLACK_BOT',
+        title: 'Slack Bot / App Token Leaked',
+        regex: /\b(xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24})\b/g,
+        minEntropy: 3.2,
+        cwe: 'CWE-798',
+        cvss: 8.2,
+        severity: 'HIGH',
+        provider: 'Slack'
+      },
+      {
+        id: 'LEAK_TOKEN_SENDGRID_KEY',
+        title: 'SendGrid API Key Leaked',
+        regex: /\b(SG\.[a-zA-Z0-9_\-]{22}\.[a-zA-Z0-9_\-]{43})\b/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 8.6,
+        severity: 'HIGH',
+        provider: 'SendGrid'
+      },
+      {
+        id: 'LEAK_TOKEN_TWILIO_SID',
+        title: 'Twilio Account SID & Credentials Leaked',
+        regex: /\b(AC[a-f0-9]{32})\b/gi,
+        minEntropy: 2.8,
+        cwe: 'CWE-798',
+        cvss: 7.5,
+        severity: 'HIGH',
+        provider: 'Twilio'
+      },
+      {
+        id: 'LEAK_TOKEN_DISCORD_BOT',
+        title: 'Discord Bot Token Leaked',
+        regex: /\b([a-zA-Z0-9_\-]{24,26}\.[a-zA-Z0-9_\-]{6}\.[a-zA-Z0-9_\-]{27,38})\b/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 8.2,
+        severity: 'HIGH',
+        provider: 'Discord'
       }
     ];
 

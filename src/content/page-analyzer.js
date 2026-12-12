@@ -204,13 +204,14 @@
       const options = args[1] || {};
       const method = (options.method || (args[0] && args[0].method) || 'GET').toUpperCase();
       const startTime = performance.now();
+      const reqBody = typeof options.body === 'string' ? options.body.slice(0, 8192) : null;
 
       // Check if GraphQL
       let isGraphQL = url.includes('/graphql') || url.includes('/gql');
       let operationName = null;
-      if (options.body && typeof options.body === 'string') {
+      if (reqBody) {
         try {
-          const parsed = JSON.parse(options.body);
+          const parsed = JSON.parse(reqBody);
           if (parsed.query || parsed.operationName) {
             isGraphQL = true;
             operationName = parsed.operationName || null;
@@ -224,22 +225,40 @@
         method,
         isGraphQL,
         operationName,
+        body: reqBody,
         timestamp: Date.now()
       });
 
       try {
         const response = await originalFetch.apply(this, args);
         const duration = Math.round(performance.now() - startTime);
-
-        emitToContentScript('API_REQUEST_FINISH', {
+        const finishPayload = {
           type: 'FETCH',
           url,
           method,
           status: response.status,
           duration,
           isGraphQL,
+          operationName,
+          body: reqBody,
           timestamp: Date.now()
-        });
+        };
+
+        try {
+          const ct = (response.headers && response.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('event-stream') && (!ct || /json|text|javascript|xml|graphql|html/i.test(ct))) {
+            response.clone().text().then(txt => {
+              if (txt) finishPayload.response = txt.slice(0, 32768);
+              emitToContentScript('API_REQUEST_FINISH', finishPayload);
+            }).catch(() => {
+              emitToContentScript('API_REQUEST_FINISH', finishPayload);
+            });
+          } else {
+            emitToContentScript('API_REQUEST_FINISH', finishPayload);
+          }
+        } catch {
+          emitToContentScript('API_REQUEST_FINISH', finishPayload);
+        }
 
         return response;
       } catch (err) {
@@ -271,12 +290,13 @@
       const url = this.__underweb_url || '';
       const method = this.__underweb_method || 'GET';
       const startTime = performance.now();
+      const reqBody = typeof body === 'string' ? body.slice(0, 8192) : null;
 
       let isGraphQL = url.includes('/graphql') || url.includes('/gql');
       let operationName = null;
-      if (body && typeof body === 'string') {
+      if (reqBody) {
         try {
-          const parsed = JSON.parse(body);
+          const parsed = JSON.parse(reqBody);
           if (parsed.query || parsed.operationName) {
             isGraphQL = true;
             operationName = parsed.operationName || null;
@@ -290,11 +310,22 @@
         method,
         isGraphQL,
         operationName,
+        body: reqBody,
         timestamp: Date.now()
       });
 
       this.addEventListener('loadend', () => {
         const duration = Math.round(performance.now() - startTime);
+        let resText = null;
+        try {
+          const ct = (this.getResponseHeader && (this.getResponseHeader('content-type') || '')).toLowerCase();
+          if ((!this.responseType || this.responseType === 'text') && !ct.includes('event-stream') && (!ct || /json|text|javascript|xml|graphql|html/i.test(ct))) {
+            if (typeof this.responseText === 'string' && this.responseText.length > 0) {
+              resText = this.responseText.slice(0, 32768);
+            }
+          }
+        } catch {}
+
         emitToContentScript('API_REQUEST_FINISH', {
           type: 'XHR',
           url,
@@ -302,6 +333,9 @@
           status: this.status,
           duration,
           isGraphQL,
+          operationName,
+          body: reqBody,
+          response: resText,
           timestamp: Date.now()
         });
       });
@@ -400,16 +434,238 @@
     recordBrowserApi('service-worker', `Active controller: ${navigator.serviceWorker.controller.scriptURL || 'active'}`);
   }
 
-  // 11. Run initial inspection after page stabilization
+  // 11. Intercept Dangerous DOM Sinks for Runtime XSS Discovery & Canary Verification
+  try {
+    const origSetInnerHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')?.set;
+    if (origSetInnerHTML) {
+      Object.defineProperty(Element.prototype, 'innerHTML', {
+        set(val) {
+          try {
+            const strVal = String(val);
+            const hasCanary = strVal.includes('underweb_canary_');
+            if (hasCanary || /<script|onerror=|onload=|javascript:/i.test(strVal)) {
+              emitToContentScript('DOM_SINK_TRIGGERED', {
+                sink: 'innerHTML',
+                value: strVal.slice(0, 200),
+                hasCanary,
+                canaryToken: hasCanary ? (strVal.match(/underweb_canary_[a-zA-Z0-9_]+/)?.[0] || null) : null,
+                timestamp: Date.now()
+              });
+            }
+          } catch {}
+          return origSetInnerHTML.call(this, val);
+        }
+      });
+    }
+
+    if (document.write) {
+      const origWrite = document.write;
+      document.write = function (...args) {
+        try {
+          const strVal = args.map(String).join('');
+          const hasCanary = strVal.includes('underweb_canary_');
+          emitToContentScript('DOM_SINK_TRIGGERED', {
+            sink: 'document.write',
+            value: strVal.slice(0, 200),
+            hasCanary,
+            canaryToken: hasCanary ? (strVal.match(/underweb_canary_[a-zA-Z0-9_]+/)?.[0] || null) : null,
+            timestamp: Date.now()
+          });
+        } catch {}
+        return origWrite.apply(this, args);
+      };
+    }
+
+    // Monitor harmless canary execution signals in authorized test environments
+    window.addEventListener('underweb_canary_executed', (evt) => {
+      emitToContentScript('CANARY_EXECUTED', {
+        canaryToken: (evt && evt.detail && evt.detail.canaryToken) || 'verified_canary',
+        timestamp: Date.now()
+      });
+    });
+
+    // 12. Hook window.addEventListener for 'message' and window.postMessage
+    const origAddEventListener = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      try {
+        if (type === 'message' && this === window && typeof listener === 'function') {
+          const fnStr = listener.toString().slice(0, 1500);
+          const hasOriginCheck = /event\.origin|\.origin\b/i.test(fnStr);
+          emitToContentScript('MESSAGE_LISTENER_REGISTERED', {
+            handlerSnippet: fnStr.slice(0, 300),
+            hasOriginCheck,
+            originCheckSnippet: fnStr.match(/(\.origin\s*(===|!==|==|!=|\.includes|\.match|\.indexOf|\.startsWith)[^;}\n]+)/i)?.[0] || null,
+            timestamp: Date.now()
+          });
+        } else if ((type === 'input' || type === 'change' || type === 'keyup') && this && this.tagName === 'INPUT') {
+          const inpType = (this.type || '').toLowerCase();
+          const inpName = (this.name || this.id || '').toLowerCase();
+          const inpAc = (this.getAttribute && (this.getAttribute('autocomplete') || '').toLowerCase()) || '';
+          if (inpType === 'password' || inpAc.startsWith('cc-') || /card.?num|cvv|cvc/i.test(inpName)) {
+            emitToContentScript('FRAUD_SENSITIVE_LISTENER', {
+              eventType: type,
+              fieldType: inpType || 'text',
+              fieldName: inpName || 'unnamed',
+              timestamp: Date.now()
+            });
+          }
+        }
+      } catch {}
+      return origAddEventListener.call(this, type, listener, options);
+    };
+
+    const origPostMessage = window.postMessage;
+    window.postMessage = function (message, targetOrigin, transfer) {
+      try {
+        const isWildcard = targetOrigin === '*' || targetOrigin === '' || !targetOrigin;
+        let preview = '';
+        try {
+          preview = typeof message === 'string' ? message : JSON.stringify(message);
+        } catch {
+          preview = String(message);
+        }
+        emitToContentScript('POSTMESSAGE_DISPATCHED', {
+          targetOrigin: targetOrigin || '*',
+          isWildcard,
+          payloadPreview: preview.slice(0, 200),
+          isObject: typeof message === 'object' && message !== null,
+          timestamp: Date.now()
+        });
+      } catch {}
+      return origPostMessage.call(this, message, targetOrigin, transfer);
+    };
+
+    // 13. Passively observe navigator.sendBeacon destination URLs for skimmer detection
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const origSendBeacon = navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon = function (url, data) {
+        try {
+          emitToContentScript('FRAUD_BEACON_SENT', {
+            url: String(url || ''),
+            timestamp: Date.now()
+          });
+        } catch {}
+        return origSendBeacon(url, data);
+      };
+    }
+
+    // 14. Passively observe Web3 wallet provider requests (drainer & blind-signing detection)
+    if (window.ethereum && typeof window.ethereum.request === 'function') {
+      const origEthRequest = window.ethereum.request.bind(window.ethereum);
+      window.ethereum.request = function (payload) {
+        try {
+          if (payload && payload.method) {
+            emitToContentScript('FRAUD_WALLET_CALL', {
+              method: String(payload.method),
+              hasParams: !!payload.params,
+              timestamp: Date.now()
+            });
+          }
+        } catch {}
+        return origEthRequest(payload);
+      };
+    }
+
+    // 15. Passively observe covert browser fingerprinting readouts (zero interference)
+    let fpEmittedCount = 0;
+    const emitFpEvent = (vector, detail) => {
+      if (fpEmittedCount >= 40) return;
+      fpEmittedCount++;
+      emitToContentScript('FINGERPRINT_API_CALLED', { vector, detail, timestamp: Date.now() });
+    };
+
+    if (window.HTMLCanvasElement && HTMLCanvasElement.prototype.toDataURL) {
+      const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...args) {
+        try { emitFpEvent('CANVAS_READOUT', 'toDataURL'); } catch {}
+        return origToDataURL.apply(this, args);
+      };
+    }
+
+    if (window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype.getImageData) {
+      const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+        try { emitFpEvent('CANVAS_READOUT', 'getImageData'); } catch {}
+        return origGetImageData.apply(this, args);
+      };
+    }
+
+    if (window.WebGLRenderingContext && WebGLRenderingContext.prototype.getParameter) {
+      const origGetParameter = WebGLRenderingContext.prototype.getParameter;
+      WebGLRenderingContext.prototype.getParameter = function (pname) {
+        try {
+          if (pname === 37445 || pname === 37446) {
+            emitFpEvent('WEBGL_GPU_PROBE', pname === 37445 ? 'UNMASKED_VENDOR_WEBGL' : 'UNMASKED_RENDERER_WEBGL');
+          }
+        } catch {}
+        return origGetParameter.call(this, pname);
+      };
+    }
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx && AudioCtx.prototype && AudioCtx.prototype.createOscillator) {
+      const origCreateOsc = AudioCtx.prototype.createOscillator;
+      AudioCtx.prototype.createOscillator = function (...args) {
+        try { emitFpEvent('AUDIO_FINGERPRINT', 'AudioContext.createOscillator'); } catch {}
+        return origCreateOsc.apply(this, args);
+      };
+    }
+
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+      const origEnumDevices = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+      navigator.mediaDevices.enumerateDevices = function (...args) {
+        try { emitFpEvent('MEDIA_DEVICES_ENUM', 'enumerateDevices'); } catch {}
+        return origEnumDevices(...args);
+      };
+    }
+  } catch {}
+
+  // 12. Run initial inspection & SSR Hydration state capture after page stabilization
+  function inspectHydrationStates() {
+    try {
+      const storeNames = ['__NEXT_DATA__', '__NUXT__', '__INITIAL_STATE__', '__APOLLO_STATE__'];
+      const hydrationStates = {};
+      let found = false;
+      for (const name of storeNames) {
+        if (window[name] && typeof window[name] === 'object') {
+          try {
+            const raw = JSON.stringify(window[name]);
+            if (raw && raw.length <= 80000) {
+              hydrationStates[name] = JSON.parse(raw);
+              found = true;
+            }
+          } catch {}
+        }
+      }
+      if (found) {
+        emitToContentScript('HYDRATION_STATES_DETECTED', hydrationStates);
+      }
+
+      // Passive Prototype Pollution canary observation (zero mutation)
+      const protoKeys = Object.keys(Object.prototype);
+      if (protoKeys.length > 0) {
+        emitToContentScript('PROTOTYPE_POLLUTION_CANARY', protoKeys.slice(0, 20));
+      }
+    } catch {}
+  }
+
   if (document.readyState === 'complete') {
     inspectGlobals();
+    inspectHydrationStates();
   } else {
     window.addEventListener('load', () => {
-      setTimeout(inspectGlobals, 500);
+      setTimeout(() => {
+        inspectGlobals();
+        inspectHydrationStates();
+      }, 500);
     });
   }
 
-  // Periodic check for deferred/lazy loaded libraries
+  // Periodic check for deferred/lazy loaded libraries and explicit rescan requests
+  window.addEventListener('__UNDERWEB_RESCAN_REQUEST__', () => {
+    inspectGlobals();
+    inspectHydrationStates();
+  });
   setTimeout(inspectGlobals, 1500);
   setTimeout(inspectGlobals, 4000);
 })();

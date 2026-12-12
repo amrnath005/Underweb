@@ -4,6 +4,8 @@
 import { Logger } from '../utils/logger.js';
 import { UrlUtils } from '../utils/url-utils.js';
 import { DomainUtils } from '../utils/domain-utils.js';
+import { FraudShieldAnalyzer } from '../security/fraud-shield-analyzer.js';
+import { LeakDetector } from '../security/leak-detector.js';
 
 const logger = new Logger('MessageRouter');
 
@@ -21,6 +23,22 @@ export class MessageRouter {
 
   register(action, handler) {
     this.handlers.set(action, handler);
+  }
+
+  /**
+   * Merge unseen performance-harvested subresources into a TabSession without duplicating webRequest entries.
+   * @param {import('./session-manager.js').TabSession} session
+   * @param {Array<object>} harvestedResources
+   */
+  static mergeHarvestedResources(session, harvestedResources = []) {
+    if (!session || !Array.isArray(harvestedResources)) return;
+    const knownUrls = new Set((session.requests || []).map(r => r && r.url).filter(Boolean));
+    for (const res of harvestedResources) {
+      if (res && res.url && !knownUrls.has(res.url)) {
+        knownUrls.add(res.url);
+        session.recordRequest(res);
+      }
+    }
   }
 
   registerDefaultHandlers() {
@@ -68,11 +86,9 @@ export class MessageRouter {
       }
 
       if (message.payload) {
-        // Ingest performance-harvested resources if webRequest was not active during initial page load
-        if (Array.isArray(message.payload.harvestedResources) && session.requests.length === 0) {
-          for (const res of message.payload.harvestedResources) {
-            session.recordRequest(res);
-          }
+        // Merge unseen performance-harvested resources even if partial webRequest items exist
+        if (Array.isArray(message.payload.harvestedResources)) {
+          MessageRouter.mergeHarvestedResources(session, message.payload.harvestedResources);
         }
 
         // Merge runtime data
@@ -93,10 +109,20 @@ export class MessageRouter {
         if (message.payload.storage) session.runtime.storage = message.payload.storage;
         if (message.payload.permissions) session.runtime.permissions = message.payload.permissions;
         if (message.payload.domMetrics) session.runtime.domMetrics = message.payload.domMetrics;
+        if (message.payload.domSinks) session.runtime.domSinks = message.payload.domSinks;
+        if (message.payload.messageListeners) session.runtime.messageListeners = message.payload.messageListeners;
+        if (message.payload.postMessages) session.runtime.postMessages = message.payload.postMessages;
+        if (message.payload.fraudTelemetry) session.runtime.fraudTelemetry = message.payload.fraudTelemetry;
+        if (message.payload.hydrationStates) session.runtime.hydrationStates = message.payload.hydrationStates;
+        if (message.payload.inlineScripts) session.runtime.inlineScripts = message.payload.inlineScripts;
+        if (message.payload.fingerprintingEvents) session.runtime.fingerprintingEvents = message.payload.fingerprintingEvents;
+        if (message.payload.prototypePollutedKeys) session.runtime.prototypePollutedKeys = message.payload.prototypePollutedKeys;
         if (message.payload.security) {
           Object.assign(session.security, message.payload.security);
         }
         this.sessionManager.schedulePersist(tabId);
+        this.evaluateTabBadgeAlert(tabId, session);
+        this.prefetchFirstPartyScripts(tabId, session);
       }
       return { success: true };
     });
@@ -138,6 +164,29 @@ export class MessageRouter {
       }
       return { success: false, error: 'Session not found' };
     });
+
+    // 5. Force live DOM + MAIN-world analyzer re-injection & collection on an active tab
+    this.register('RESCAN_ACTIVE_TAB', async (message) => {
+      const { tabId } = message;
+      if (!tabId) return { success: false, error: 'No tabId provided' };
+      try {
+        if (typeof chrome !== 'undefined' && chrome.scripting && chrome.scripting.executeScript) {
+          try {
+            await chrome.scripting.executeScript({ target: { tabId }, files: ['src/content/page-analyzer.js'], world: 'MAIN', injectImmediately: true });
+          } catch {}
+          try {
+            await chrome.tabs.sendMessage(tabId, { action: 'RUN_DOM_RESCAN' });
+          } catch {
+            // Content script was not injected yet (e.g., tab opened before install)
+            try {
+              await chrome.scripting.executeScript({ target: { tabId }, files: ['src/content/content.js'] });
+            } catch {}
+          }
+        }
+      } catch {}
+      const session = await this.sessionManager.getAsync(tabId);
+      return session ? { success: true, data: session.getSnapshot() } : { success: false };
+    });
   }
 
   /**
@@ -163,5 +212,115 @@ export class MessageRouter {
       logger.warn(`Unregistered message action: ${message.action}`);
       return false;
     });
+  }
+
+  /**
+   * Automatically update toolbar extension badge when CRITICAL/HIGH fraud or leak threats appear.
+   */
+  evaluateTabBadgeAlert(tabId, session) {
+    if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText || !session) return;
+    try {
+      const snapshot = session.getSnapshot ? session.getSnapshot() : session;
+      const fraud = FraudShieldAnalyzer.analyze(snapshot);
+      if (fraud.riskLevel === 'CRITICAL' || fraud.riskLevel === 'HIGH') {
+        chrome.action.setBadgeText({ text: '!', tabId }).catch(() => {});
+        chrome.action.setBadgeBackgroundColor({ color: '#ef4444', tabId }).catch(() => {});
+        return;
+      }
+      const leaks = LeakDetector.detect(snapshot);
+      if (leaks.length > 0) {
+        chrome.action.setBadgeText({ text: String(leaks.length), tabId }).catch(() => {});
+        chrome.action.setBadgeBackgroundColor({ color: '#f59e0b', tabId }).catch(() => {});
+        return;
+      }
+      chrome.action.setBadgeText({ text: '', tabId }).catch(() => {});
+    } catch {}
+  }
+
+  /**
+   * Safely fetch up to 12 first-party <script src> bundles and auto-resolve declared sourceMappingURLs.
+   */
+  async prefetchFirstPartyScripts(tabId, session) {
+    if (typeof fetch !== 'function' || !session || !session.url || session._prefetchInFlight) return;
+    session._prefetchInFlight = true;
+    try {
+      const pageOrigin = new URL(session.url).origin;
+      const scripts = (session.runtime && session.runtime.domMetrics && Array.isArray(session.runtime.domMetrics.scripts))
+        ? session.runtime.domMetrics.scripts
+        : [];
+      if (scripts.length === 0) return;
+
+      if (!session.runtime.fetchedScripts) session.runtime.fetchedScripts = [];
+      if (!session.runtime.sourceMapSources) session.runtime.sourceMapSources = [];
+      if (!session.runtime.sourceMapUrls) session.runtime.sourceMapUrls = [];
+
+      const alreadyFetched = new Set(session.runtime.fetchedScripts.map(s => s.source));
+
+      const firstPartyUrls = scripts
+        .filter(u => typeof u === 'string' && u.startsWith(pageOrigin) && !alreadyFetched.has(u))
+        .slice(0, Math.max(0, 8 - session.runtime.fetchedScripts.length));
+
+      if (firstPartyUrls.length === 0) return;
+
+      for (const scriptUrl of firstPartyUrls) {
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
+          const res = await fetch(scriptUrl, {
+            method: 'GET',
+            credentials: 'omit',
+            signal: controller ? controller.signal : undefined
+          });
+          if (timer) clearTimeout(timer);
+          if (!res.ok) continue;
+          const text = await res.text();
+          if (!text || text.length === 0) continue;
+
+          session.runtime.fetchedScripts.push({
+            source: scriptUrl,
+            code: text.slice(0, 150000)
+          });
+
+          // Auto-resolve explicit //# sourceMappingURL= on same first-party origin
+          const tail = text.slice(-600);
+          const smMatch = tail.match(/\/\/[@#]\s*sourceMappingURL=([^\s]+)/);
+          if (smMatch && smMatch[1] && !smMatch[1].startsWith('data:')) {
+            try {
+              const mapUrl = new URL(smMatch[1], scriptUrl).href;
+              if (mapUrl.startsWith(pageOrigin) && !session.runtime.sourceMapUrls.includes(mapUrl)) {
+                const mapCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const mapTimer = mapCtrl ? setTimeout(() => mapCtrl.abort(), 3000) : null;
+                const mapRes = await fetch(mapUrl, {
+                  method: 'GET',
+                  credentials: 'omit',
+                  signal: mapCtrl ? mapCtrl.signal : undefined
+                });
+                if (mapTimer) clearTimeout(mapTimer);
+                if (mapRes.ok) {
+                  const mapText = await mapRes.text();
+                  if (mapText && mapText.length <= 1500000) {
+                    const parsedMap = JSON.parse(mapText);
+                    if (parsedMap && Array.isArray(parsedMap.sources)) {
+                      session.runtime.sourceMapUrls.push(mapUrl);
+                      const existingSet = new Set(session.runtime.sourceMapSources);
+                      parsedMap.sources.forEach(src => {
+                        if (typeof src === 'string' && !existingSet.has(src)) {
+                          existingSet.add(src);
+                          session.runtime.sourceMapSources.push(src);
+                        }
+                      });
+                    }
+                  }
+                }
+              }
+            } catch {}
+          }
+        } catch {}
+      }
+      this.evaluateTabBadgeAlert(tabId, session);
+      this.sessionManager.schedulePersist(tabId);
+    } catch {} finally {
+      session._prefetchInFlight = false;
+    }
   }
 }
