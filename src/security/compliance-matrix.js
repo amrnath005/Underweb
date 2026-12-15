@@ -72,17 +72,31 @@ export class ComplianceMatrix {
     const blast = report.blastRadius || { blastScore: 0, riskTier: 'CONTAINED', impactBullets: [] };
     const findings = Array.isArray(report.findings) ? report.findings : [];
 
+    const chains = Array.isArray(report.veteranChains) ? report.veteranChains : [];
+    const chainRows = chains.map(ch => `
+      <div class="card" style="border-left: 4px solid #e11d48;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>${esc(ch.title)}</strong>
+          <span class="badge">${esc(ch.severity)}</span>
+        </div>
+        <p><strong>Plain-English Summary:</strong> ${esc(ch.simpleStory)}</p>
+        <p><strong>How Attackers Chain It:</strong> ${esc(ch.howHackerExploits)}</p>
+        <p><strong>How to Fix:</strong> ${esc((ch.howToFix || []).join('; '))}</p>
+      </div>`).join('');
+
     const findingsRows = findings.slice(0, 40).map(f => {
       const bp = f.blueprint || {};
+      const pe = f.plainEnglish || {};
       return `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <strong>${esc(f.title)}</strong>
             <span class="badge">${esc(f.severity)}</span>
           </div>
+          ${pe.whatIsOpen ? `<p><strong>Simple Summary:</strong> ${esc(pe.whatIsOpen)}</p>` : ''}
           <p><strong>Weak Section:</strong> <code>${esc(bp.weakSection || f.affectedUrl || '')}</code></p>
-          <p><strong>How Attackers Abuse It:</strong> ${esc(bp.howHackersAbuse || f.explanation || '')}</p>
-          <pre>${esc(bp.exactFix || f.remediation || '')}</pre>
+          <p><strong>How Attackers Abuse It:</strong> ${esc(bp.howHackersAbuse || pe.hackerAngle || f.explanation || '')}</p>
+          <pre>${esc(bp.exactFix || pe.simpleFix || f.remediation || '')}</pre>
         </div>`;
     }).join('');
 
@@ -125,13 +139,16 @@ export class ComplianceMatrix {
     <div class="tile"><span>Detected Techs</span><strong>${detectedTechs.length}</strong></div>
   </div>
 
-  <h2>1. Standards Compliance Matrix (OWASP ASVS / API Top 10 / PCI-DSS 4.0)</h2>
+  <h2>1. Veteran Attacker Risk Chains &amp; Plain-English Breakdown (${chains.length})</h2>
+  ${chainRows || '<div class="card">No multi-layer exploit chains correlated on this session.</div>'}
+
+  <h2>2. Standards Compliance Matrix (OWASP ASVS / API Top 10 / PCI-DSS 4.0)</h2>
   <table>
     <thead><tr><th>Standard</th><th>Control</th><th>Status</th><th>Evidence</th></tr></thead>
     <tbody>${compRows}</tbody>
   </table>
 
-  <h2>2. Findings, Attacker Methodology &amp; Exact Fix Blueprints (${findings.length})</h2>
+  <h2>3. Findings, Attacker Methodology &amp; Exact Fix Blueprints (${findings.length})</h2>
   ${findingsRows || '<div class="card">No security findings recorded for this session.</div>'}
 </body>
 </html>`;

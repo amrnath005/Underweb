@@ -272,7 +272,30 @@ export class RemediationBlueprint {
       };
     }
 
-    // 15. Fraud / Phishing / Skimmer
+    // 15. Cloud BaaS & Secret Key Exposure (Supabase / Firebase / Convex / Env)
+    if (id.startsWith('BAAS_')) {
+      const isLeak = id.includes('PRIVILEGED_SECRET');
+      return {
+        weakSection: `Cloud BaaS / Client Env Integration (${finding.parameter || target})`,
+        howHackersAbuse: isLeak
+          ? 'Because a master service_role or admin secret key is bundled into public JS, anyone can invoke database admin APIs directly and bypass every authorization rule.'
+          : 'Exposing your direct BaaS project URL (like *.supabase.co) lets attackers query the backend API directly outside your UI to check if any table, RPC, or storage bucket lacks Row Level Security (RLS).',
+        fixLanguage: 'sql',
+        exactFix: isLeak
+          ? [
+              '-- 1. Revoke/rotate leaked service_role key immediately in Cloud Dashboard.',
+              '-- 2. Keep service secrets ONLY in server env vars (NEVER NEXT_PUBLIC_* or VITE_*).'
+            ].join('\n')
+          : [
+              '-- Enable strict Row Level Security on every PostgreSQL/Supabase table:',
+              'ALTER TABLE public.user_records ENABLE ROW LEVEL SECURITY;',
+              'CREATE POLICY "Users read own rows only" ON public.user_records',
+              '  FOR SELECT USING (auth.uid() = user_id);'
+            ].join('\n')
+      };
+    }
+
+    // 16. Fraud / Phishing / Skimmer
     if (cat === 'FRAUD_SHIELD' || id.includes('FRAUD_')) {
       return {
         weakSection: `Client Origin / Form Target (${finding.parameter || target})`,

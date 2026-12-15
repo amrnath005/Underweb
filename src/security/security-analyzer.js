@@ -55,6 +55,9 @@ import { DomNavigationAuditor } from './dom-navigation-auditor.js';
 import { AiSurfaceAuditor } from './ai-surface-auditor.js';
 import { SsrfSinkAuditor } from './ssrf-sink-auditor.js';
 import { TemplateUploadAuditor } from './template-upload-auditor.js';
+import { BaaSEnvAuditor } from './baas-env-auditor.js';
+import { PlainEnglishTranslator } from './plain-english-translator.js';
+import { SeniorChainReasoner } from './senior-chain-reasoner.js';
 import { RemediationBlueprint } from './remediation-blueprint.js';
 import { FindingModel } from './finding-model.js';
 
@@ -925,6 +928,22 @@ export class SecurityAnalyzer {
     }
 
     // -------------------------------------------------------------
+    // CATEGORY 40: Cloud BaaS & Public Env Secret Auditor (Supabase/Firebase/etc.)
+    // -------------------------------------------------------------
+    const baasReport = BaaSEnvAuditor.audit(sessionSnapshot, headerReport);
+    if (Array.isArray(baasReport.findings)) {
+      baasReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 15 : 4,
+          scoreExplanation: `BaaS / Env exposure: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
     // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
     // -------------------------------------------------------------
     const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
@@ -1038,7 +1057,8 @@ export class SecurityAnalyzer {
         scoreExplanation: f.scoreExplanation || `Deducted ${deduction} points from security posture score for ${f.title || id}.`,
         resourceScope: f.resourceScope || (f.isMainDocument ? 'MAIN_DOCUMENT' : 'SUBRESOURCE'),
         partyScope: f.partyScope || (f.isFirstParty ? 'FIRST_PARTY' : 'THIRD_PARTY'),
-        blueprint: RemediationBlueprint.build({ ...f, id, severity: sev, explanation, remediation })
+        blueprint: RemediationBlueprint.build({ ...f, id, severity: sev, explanation, remediation }),
+        plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, explanation, remediation })
       };
     });
 
@@ -1130,6 +1150,7 @@ export class SecurityAnalyzer {
       aiSurface: aiSurfaceReport,
       ssrfSurface: ssrfReport,
       templateUpload: templateUploadReport,
+      baasSurface: baasReport,
       endpoints: endpointReport.endpoints,
       endpointStats: endpointReport.stats,
       sessionAnalysis: { cookies: sessionCookieAudit, urlSessionFindings },
@@ -1149,6 +1170,7 @@ export class SecurityAnalyzer {
     resultReport.hardeningPack = HardeningPackGenerator.generate(resultReport, detectedTechs);
     resultReport.blastRadius = BlastRadiusCalculator.calculate(resultReport, sessionSnapshot, rawCookies);
     resultReport.compliance = ComplianceMatrix.evaluate(resultReport);
+    resultReport.veteranChains = SeniorChainReasoner.synthesize(resultReport, sessionSnapshot, rawCookies);
     return resultReport;
   }
 
@@ -1232,6 +1254,8 @@ export class SecurityAnalyzer {
       aiSurface: { directProviderCalls: [], exposedPrompts: [], unsanitizedSinks: [], findings: [], stats: { directCallsCount: 0, exposedPromptsCount: 0, unsanitizedSinksCount: 0 } },
       ssrfSurface: { internalTargets: [], proxySurfaces: [], findings: [], stats: { internalTargetsCount: 0, proxySurfacesCount: 0 } },
       templateUpload: { templateSinks: [], cstiSurfaces: [], uploadRisks: [], findings: [], stats: { templateSinksCount: 0, cstiSurfacesCount: 0, uploadRisksCount: 0 } },
+      baasSurface: { backends: [], privilegedLeaks: [], findings: [], stats: { backendsCount: 0, privilegedLeaksCount: 0 } },
+      veteranChains: [],
       hardeningPack: { platform: 'Nginx', filename: 'underweb-security-headers.conf', language: 'nginx', missingControls: [], content: '' },
       blastRadius: { blastScore: 0, riskTier: 'CONTAINED', cspWeakOrMissing: false, counts: { exposedCookies: 0, exposedStorageSecrets: 0, readableJwtsCount: 0, exposedHydrationSecrets: 0, exposedHydrationPii: 0, reachableMutations: 0 }, impactBullets: [] },
       compliance: { controls: [], passCount: 0, failCount: 0, compliancePercent: 0 },

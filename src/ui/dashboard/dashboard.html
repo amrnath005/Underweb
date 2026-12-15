@@ -57,6 +57,8 @@
           </select>
         </div>
 
+        <button id="btnTogglePlainMode" class="btn btn-outline btn-sm" title="Switch between Plain-English Simple Mode and Technical AppSec Details">Explain: Simple</button>
+
         <button id="refreshBtn" class="btn btn-outline btn-sm">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10"></polyline>
@@ -238,6 +240,17 @@
                   </ul>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- Veteran Attacker Mindset: Multi-Layer Risk Chains -->
+          <div class="card" style="margin-bottom: 14px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title">Attacker Risk Chains (How Weaknesses Connect &amp; How to Fix)</span>
+              <span class="badge badge-emerald" id="ovChainsBadge">0 Chains</span>
+            </div>
+            <div id="ovChainsList" style="padding:12px; display:flex; flex-direction:column; gap:10px; font-size:12px; color:var(--text-secondary);">
+              Evaluating cross-layer security combinations...
             </div>
           </div>
 
@@ -1517,6 +1530,14 @@
               </div>
               <div id="templateUploadList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No unsafe template HTML bindings, CSTI markers, or unrestricted file inputs detected.</div>
             </div>
+          </div>
+
+          <div class="card" style="margin-top:14px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="card-title" style="font-size:13.5px; font-weight:600;">Cloud BaaS Backends &amp; Public Env Exposure (Supabase / Firebase / Clerk)</span>
+              <span id="baasSurfaceBadge" class="badge badge-emerald">0 Backends</span>
+            </div>
+            <div id="baasSurfaceList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No Cloud BaaS endpoints or exposed client secret variables detected.</div>
           </div>
         </section>
 

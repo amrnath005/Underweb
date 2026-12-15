@@ -177,9 +177,11 @@ console.log(`   ✔ All ${requiredUI.length} required UI assets and templates pr
 console.log('\n6. Creating Microsoft Edge Extension ZIP Archive...');
 if (process.platform === 'win32') {
   const zipScript = `
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
   $pkg = '${PKG_DIR}'
   $zip = '${ZIP_PATH}'
-  Compress-Archive -Path "$pkg\\*" -DestinationPath "$zip" -CompressionLevel Optimal -Force
+  if (Test-Path $zip) { Remove-Item -Force $zip }
+  [System.IO.Compression.ZipFile]::CreateFromDirectory($pkg, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
   `;
   const zipResult = spawnSync('powershell', ['-NoProfile', '-Command', zipScript], { encoding: 'utf8' });
   if (zipResult.status !== 0) {

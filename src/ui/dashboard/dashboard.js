@@ -49,6 +49,7 @@ let detectedTechs = [];
 let catalogedApis = [];
 let detectedTrackers = [];
 let isRecordingClick = false;
+let plainEnglishMode = localStorage.getItem('uw-plain-mode') !== 'false';
 
 function createEmptySession(tabId, url = '', title = '') {
   let host = '';
@@ -555,6 +556,17 @@ function setupActions() {
   };
   addListener('btnExportHtmlDossier', 'click', handleDossierExport);
   addListener('btnExportComplianceDossier', 'click', handleDossierExport);
+
+  const plainBtn = document.getElementById('btnTogglePlainMode');
+  if (plainBtn) {
+    plainBtn.textContent = plainEnglishMode ? 'Explain: Simple' : 'Explain: Technical';
+    plainBtn.addEventListener('click', () => {
+      plainEnglishMode = !plainEnglishMode;
+      localStorage.setItem('uw-plain-mode', String(plainEnglishMode));
+      plainBtn.textContent = plainEnglishMode ? 'Explain: Simple' : 'Explain: Technical';
+      if (currentSession) renderCurrentSession();
+    });
+  }
 }
 
 let lastSyncedSignature = '';
@@ -1165,6 +1177,34 @@ function renderSecurityTab(cookies) {
     };
   }
 
+  const ovChainsBadge = document.getElementById('ovChainsBadge');
+  const ovChainsList = document.getElementById('ovChainsList');
+  const chains = Array.isArray(sec.veteranChains) ? sec.veteranChains : [];
+  if (ovChainsBadge) {
+    ovChainsBadge.textContent = `${chains.length} Chain${chains.length === 1 ? '' : 's'}`;
+    ovChainsBadge.className = `badge ${chains.some(c => c.severity === 'CRITICAL' || c.severity === 'HIGH') ? 'badge-rose' : (chains.length > 0 ? 'badge-amber' : 'badge-emerald')}`;
+  }
+  if (ovChainsList) {
+    if (chains.length === 0) {
+      ovChainsList.textContent = 'No correlated multi-step attack chains identified yet on this page.';
+    } else {
+      ovChainsList.innerHTML = chains.map(ch => {
+        const cls = ch.severity === 'CRITICAL' || ch.severity === 'HIGH' ? 'badge-rose' : 'badge-amber';
+        const storyText = plainEnglishMode ? ch.simpleStory : ch.howHackerExploits;
+        const fixText = (ch.howToFix || []).join(' | ');
+        return `
+          <div style="border:1px solid var(--border); border-left:3px solid ${ch.severity === 'CRITICAL' ? '#e11d48' : '#f59e0b'}; border-radius:6px; padding:10px 12px; background:var(--bg-muted);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="color:var(--text-primary);">${escapeHtml(ch.title)}</strong>
+              <span class="badge ${cls}">${escapeHtml(ch.severity)}</span>
+            </div>
+            <div style="margin-top:5px; color:var(--text-primary); font-size:12px;"><strong>${plainEnglishMode ? 'Plain Summary' : 'How Attackers Chain It'}:</strong> ${escapeHtml(storyText)}</div>
+            <div style="margin-top:4px; color:#10b981; font-size:11.5px;"><strong>How to Fix:</strong> ${escapeHtml(fixText)}</div>
+          </div>`;
+      }).join('');
+    }
+  }
+
   const ovTopBadge = document.getElementById('ovTopRisksBadge');
   const ovTopList = document.getElementById('ovTopRisksList');
   const sevRankOv = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
@@ -1188,11 +1228,13 @@ function renderSecurityTab(cookies) {
         const card = document.createElement('div');
         card.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; background:var(--bg-muted); cursor:pointer;';
         const cls = (f.severity === 'CRITICAL' || f.severity === 'HIGH') ? 'badge-rose' : (f.severity === 'MEDIUM' ? 'badge-amber' : 'badge-cyan');
-        const weakHint = (f.blueprint && f.blueprint.weakSection) || f.parameter || f.affectedUrl || '';
+        const hint = plainEnglishMode
+          ? ((f.plainEnglish && f.plainEnglish.whatIsOpen) || f.explanation || '')
+          : ((f.blueprint && f.blueprint.weakSection) || f.parameter || f.affectedUrl || '');
         card.innerHTML = `
           <div style="min-width:0; flex:1;">
             <div style="font-weight:600; color:var(--text-primary);">${escapeHtml(f.title)}</div>
-            <div style="font-size:11px; color:var(--text-secondary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(weakHint)}</div>
+            <div style="font-size:11px; color:var(--text-secondary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(hint)}</div>
           </div>
           <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
             ${f.cwe ? `<span class="badge badge-slate" style="font-size:10px;">${escapeHtml(f.cwe)}</span>` : ''}
@@ -2264,6 +2306,14 @@ function showFindingModal(f) {
         </div>
       </div>
 
+      ${f.plainEnglish ? `
+        <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.3); padding: 10px; border-radius: 6px; font-size: 12px; line-height: 1.5;">
+          <strong style="color: var(--accent);">Plain-English Summary:</strong> ${escapeHtml(f.plainEnglish.whatIsOpen)}<br/>
+          <strong>How It Can Be Abused:</strong> ${escapeHtml(f.plainEnglish.hackerAngle)}<br/>
+          <strong>Simple Fix:</strong> ${escapeHtml(f.plainEnglish.simpleFix)}
+        </div>
+      ` : ''}
+
       ${f.blueprint ? `
         <div>
           <div class="finding-field-label">How Attackers Abuse This Weakness</div>
@@ -2472,19 +2522,50 @@ function exportJson() {
 }
 
 function exportMarkdown() {
-  const md = `# Underweb Intelligence Report: ${currentSession.primaryDomain || 'Website'}
+  const rep = currentSecurityReport || SecurityAnalyzer.analyze(currentSession || createEmptySession(0), []);
+  const chains = Array.isArray(rep.veteranChains) ? rep.veteranChains : [];
+  const findings = Array.isArray(rep.findings) ? rep.findings : [];
+  const baas = (rep.baasSurface && rep.baasSurface.backends) || [];
+  const uniqueThirdPartyDomains = Array.isArray(currentSession.thirdPartyDomains) ? currentSession.thirdPartyDomains.length : (currentSession.thirdPartyDomainsCount || 0);
+
+  const md = `# Underweb Executive Security & Architecture Report: ${currentSession.primaryDomain || 'Website'}
 Generated: ${new Date().toISOString()}
 Target URL: ${currentSession.url}
+Security Posture: **Grade ${rep.grade || 'N/A'} (${rep.score !== null ? `${rep.score}/100` : rep.assessmentState})** | Compliance: **${rep.compliance?.compliancePercent ?? 0}%** | Blast Radius: **${rep.blastRadius?.riskTier || 'N/A'}**
 
-## Detected Technology Stack
+## 1. Veteran Attacker Risk Chains (How Weaknesses Connect & How to Fix)
+${chains.length ? chains.map(c => `### [${c.severity}] ${c.title}
+- **In Plain English:** ${c.simpleStory}
+- **How Attackers Chain It:** ${c.howHackerExploits}
+- **How to Fix:** ${(c.howToFix || []).join('; ')}`).join('\n\n') : '- No multi-layer exploit chains correlated on this session.'}
+
+## 2. Cloud BaaS & Exposed Backends
+${baas.length ? baas.map(b => `- **${b.provider}**: \`${b.endpoint}\` (Lock Check: ${b.lockCheck})`).join('\n') : '- No Cloud BaaS endpoints (Supabase, Firebase, Convex, Clerk, Auth0) observed.'}
+
+## 3. Prioritized Security Findings (${findings.length})
+${findings.length ? findings.slice(0, 25).map(f => {
+  const pe = f.plainEnglish || {};
+  const bp = f.blueprint || {};
+  return `### [${f.severity}] ${f.title} ${f.cwe ? `(${f.cwe})` : ''}
+- **Weak Spot:** \`${bp.weakSection || f.affectedUrl || '-'}\`
+- **Simple Explanation:** ${pe.whatIsOpen || f.explanation || ''}
+- **How Hackers Use It:** ${bp.howHackersAbuse || pe.hackerAngle || ''}
+- **Exact Fix:**
+\`\`\`${bp.fixLanguage || ''}
+${bp.exactFix || f.remediation || ''}
+\`\`\``;
+}).join('\n\n') : '- No security findings detected yet (reload target tab if HTTP headers were not captured).'}
+
+## 4. Network Footprint
+- Total Requests: ${currentSession.stats?.totalRequests || 0}
+- Connected Unique Domains: ${currentSession.domainsCount || 0}
+- Third-Party Domains: ${uniqueThirdPartyDomains}
+- Third-Party Requests: ${currentSession.stats?.thirdPartyCount || 0}
+
+## 5. Detected Technology Stack
 ${detectedTechs.map(t => `- **${t.name}** (${t.category}, ${t.confidence} confidence): ${t.explanation}`).join('\n')}
 
-## Network Footprint
-- Total Requests: ${currentSession.stats.totalRequests}
-- Connected Domains: ${currentSession.domainsCount}
-- Third-Party Domains: ${currentSession.stats.thirdPartyCount}
-
-## API Endpoints
+## 6. API Endpoints
 ${catalogedApis.map(a => `- \`${a.method} ${a.path}\` (${a.apiType})`).join('\n')}
 `;
   downloadBlob(md, `underweb-${currentSession.primaryDomain || 'report'}.md`, 'text/markdown');
@@ -3227,6 +3308,7 @@ function renderDefenseTab(sec) {
   const ai = (sec && sec.aiSurface) || { directProviderCalls: [], exposedPrompts: [], unsanitizedSinks: [] };
   const ssrf = (sec && sec.ssrfSurface) || { internalTargets: [], proxySurfaces: [] };
   const tplUp = (sec && sec.templateUpload) || { templateSinks: [], cstiSurfaces: [], uploadRisks: [] };
+  const baas = (sec && sec.baasSurface) || { backends: [], privilegedLeaks: [] };
 
   const csrfRows = [
     ...(csrf.vulnerableForms || []).map(f => ({
@@ -3326,7 +3408,21 @@ function renderDefenseTab(sec) {
   renderDefenseSectionCard('ssrfSurfaceBadge', 'ssrfSurfaceList', ssrfRows, 'No cloud metadata targets, private network URIs, or fetch proxy parameters observed.');
   renderDefenseSectionCard('templateUploadBadge', 'templateUploadList', tplUpRows, 'No unsafe template HTML bindings, CSTI markers, or unrestricted file inputs detected.');
 
-  const totalDefenseRisks = csrfRows.length + domNavRows.length + (meta.adminMetadataLeaks?.length || 0) + (meta.commentLeaks?.length || 0) + aiRows.length + ssrfRows.length + tplUpRows.length;
+  const baasRows = [
+    ...(baas.privilegedLeaks || []).map(l => ({
+      tag: 'CRITICAL SECRET',
+      cls: 'badge-rose',
+      html: `<strong>${escapeHtml(l.provider)}</strong> in <code>${escapeHtml(l.source)}</code> (${escapeHtml(l.maskedValue)})`
+    })),
+    ...(baas.backends || []).map(b => ({
+      tag: b.provider,
+      cls: 'badge-amber',
+      html: `<code>${escapeHtml(b.endpoint)}</code> &mdash; ${escapeHtml(b.lockCheck)}`
+    }))
+  ];
+  renderDefenseSectionCard('baasSurfaceBadge', 'baasSurfaceList', baasRows, 'No Cloud BaaS endpoints or exposed client secret variables detected.', 'Backend');
+
+  const totalDefenseRisks = csrfRows.length + domNavRows.length + (meta.adminMetadataLeaks?.length || 0) + (meta.commentLeaks?.length || 0) + aiRows.length + ssrfRows.length + tplUpRows.length + baasRows.length;
   const topBadge = document.getElementById('defenseSurfaceBadge');
   if (topBadge) {
     topBadge.textContent = `${totalDefenseRisks} Risk${totalDefenseRisks === 1 ? '' : 's'}`;

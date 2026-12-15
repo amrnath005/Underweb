@@ -49,6 +49,7 @@ import { runEnterpriseBeastTests } from './enterprise-beast.test.js';
 import { runDefenseSuiteTests } from './defense-suite.test.js';
 import { runAdvancedSurfaceTests } from './advanced-surface.test.js';
 import { runRuntimeTelemetryTests } from './runtime-telemetry.test.js';
+import { runVeteranIntelTests } from './veteran-intel.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1254,6 +1255,11 @@ runAdvancedSurfaceTests(suite, assert);
 // 45. Live Telemetry Resilience, MV3 Quota Bounds & Rescan Routing
 // -------------------------------------------------------------
 runRuntimeTelemetryTests(suite, assert);
+
+// -------------------------------------------------------------
+// 46. Veteran Threat-Chain Reasoner, BaaS Auditor & Plain-English Mode
+// -------------------------------------------------------------
+runVeteranIntelTests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

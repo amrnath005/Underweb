@@ -208,8 +208,8 @@
     if (/\b(flex|grid|p-\d|m-\d|text-(sm|base|lg|xl)|bg-(white|black|gray|slate))\b/.test(classListSample)) {
       markers.push({ framework: 'Tailwind CSS', marker: 'Utility class signatures (flex, grid, p-*, text-*)' });
     }
-    if (/\b(container|row|col-(sm|md|lg)-\d|btn-primary)\b/.test(classListSample)) {
-      markers.push({ framework: 'Bootstrap', marker: 'Bootstrap class signatures (row, col-*, btn-primary)' });
+    if (/\b(navbar-toggler|form-control|modal-backdrop|carousel-item|dropdown-toggle)\b/.test(classListSample) || document.querySelector('link[href*="bootstrap"]')) {
+      markers.push({ framework: 'Bootstrap', marker: 'Bootstrap class/stylesheet signatures' });
     }
     if (/\b(MuiButton|MuiBox|MuiTypography)\b/.test(classListSample)) {
       markers.push({ framework: 'Material UI (MUI)', marker: 'MUI component class signatures' });
