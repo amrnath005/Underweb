@@ -64,8 +64,8 @@ export class SarifGenerator {
                 uri: uri || 'https://unknown-target.local'
               },
               region: {
-                startLine: 1,
-                startColumn: 1
+                startLine: f.line || f.startLine || 1,
+                startColumn: f.column || f.startColumn || 1
               }
             }
           }

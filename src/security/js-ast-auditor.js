@@ -5,6 +5,7 @@
 
 import { FindingModel, FINDING_CATEGORIES, SEVERITY_LEVELS, VERIFICATION_STATUS, CONFIDENCE_LEVELS } from './finding-model.js';
 import { JsLexerDeobfuscator } from './js-lexer-deobfuscator.js';
+import { JsAstEngine } from './js-ast-engine.js';
 
 const OBFUSCATION_PATTERNS = [
   { name: 'Base64 Eval Chain', regex: /\beval\s*\(\s*(?:atob|decodeURIComponent|unescape)\s*\(/gi, severity: SEVERITY_LEVELS.HIGH },
@@ -56,6 +57,8 @@ export class JsAstAuditor {
     const hiddenRoutesSet = new Set();
     const featureFlags = [];
     const decodedStrings = [];
+    const taintFlows = [];
+    const astRuleHits = [];
     const seenFlags = new Set();
 
     // Include compact extracted routes from full-length BundleStreamScanner passes
@@ -73,6 +76,15 @@ export class JsAstAuditor {
       const effectiveCode = deob.deobfuscatedCode || code;
       deob.decodedStrings.forEach(d => decodedStrings.push({ ...d, source }));
       deob.foldedLiterals.forEach(val => decodedStrings.push({ kind: 'CONCAT_FOLDED', value: val, source }));
+
+      // 0. Semgrep-style Structural AST Parsing & Taint Analysis
+      const astRes = JsAstEngine.analyze(effectiveCode, source);
+      if (astRes.taintFlows && astRes.taintFlows.length > 0) {
+        taintFlows.push(...astRes.taintFlows);
+      }
+      if (astRes.astRuleHits && astRes.astRuleHits.length > 0) {
+        astRuleHits.push(...astRes.astRuleHits);
+      }
 
       // 1. Obfuscation & Dynamic Code Execution
       for (const pat of OBFUSCATION_PATTERNS) {
@@ -157,18 +169,45 @@ export class JsAstAuditor {
       }));
     }
 
+    const hardcodedSecrets = astRuleHits.filter(h => h.ruleId === 'AST_HARDCODED_SENSITIVE_ASSIGN');
+    if (hardcodedSecrets.length > 0) {
+      const topSec = hardcodedSecrets[0];
+      findings.push(FindingModel.normalize({
+        id: 'AST_HARDCODED_SENSITIVE_ASSIGN',
+        title: `AST Detected Hardcoded Credential Assignment (${topSec.source})`,
+        category: FINDING_CATEGORIES.LEAKS,
+        severity: SEVERITY_LEVELS.CRITICAL,
+        confidence: CONFIDENCE_LEVELS.HIGH,
+        verificationStatus: VERIFICATION_STATUS.OBSERVED,
+        affectedUrl: topSec.scriptUrl || targetUrl,
+        parameter: topSec.source,
+        line: topSec.line,
+        column: topSec.column,
+        evidence: `AST matched literal credential assignment "${topSec.source}" at line ${topSec.line}:${topSec.column}`,
+        explanation: 'Structural AST inspection identified a hardcoded secret or private key variable shipped in client-accessible JavaScript.',
+        remediation: 'Remove hardcoded keys from source immediately, rotate affected credentials, and inject secrets server-side.',
+        limitations: 'Static AST assignment rule match (comments ignored); secret validity is not verified externally.',
+        cwe: 'CWE-798',
+        cvss: 9.1
+      }));
+    }
+
     return {
       obfuscationHits,
       hiddenRoutes,
       featureFlags,
       decodedStrings: decodedStrings.slice(0, 60),
+      taintFlows: taintFlows.slice(0, 60),
+      astRuleHits: astRuleHits.slice(0, 60),
       findings,
       stats: {
         scriptsAudited: scriptsContent.length,
         obfuscationCount: obfuscationHits.length,
         hiddenRoutesCount: hiddenRoutes.length,
         featureFlagsCount: featureFlags.length,
-        decodedStringsCount: decodedStrings.length
+        decodedStringsCount: decodedStrings.length,
+        taintFlowsCount: taintFlows.length,
+        astRuleHitsCount: astRuleHits.length
       }
     };
   }

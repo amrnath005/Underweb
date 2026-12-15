@@ -4,6 +4,7 @@
 // and DOM element id/name collisions capable of shadowing JavaScript globals.
 
 import { FindingModel, FINDING_CATEGORIES, SEVERITY_LEVELS, VERIFICATION_STATUS, CONFIDENCE_LEVELS } from './finding-model.js';
+import { JsAstEngine } from './js-ast-engine.js';
 
 const REDIRECT_PARAM_REGEX = /^(?:redirect|redirect_?uri|redirect_?url|next|return_?to|return|dest|destination|continue|goto|url|target)$/i;
 const JS_REDIRECT_SINK_REGEX = /(?:location\.href\s*=|location\.(?:assign|replace)\s*\(|window\.open\s*\()[^;\n]{0,120}(?:location\.search|URLSearchParams|getParam)/i;
@@ -75,17 +76,45 @@ export class DomNavigationAuditor {
     ];
     for (const sc of scriptSources) {
       if (!sc || typeof sc.code !== 'string') continue;
+
+      // 3a. Multi-hop AST navigation taint analysis (supports guard suppression across variables)
+      const astNav = JsAstEngine.analyze(sc.code, sc.source || 'bundle.js');
+      const unguardedAstNav = astNav.taintFlows.filter(f => f.sinkContext === 'URL_NAVIGATION' && !f.sanitized && !f.urlGuarded);
+      const anyAstNav = astNav.taintFlows.filter(f => f.sinkContext === 'URL_NAVIGATION');
+
+      if (unguardedAstNav.length > 0) {
+        unguardedAstNav.slice(0, 5).forEach(f => {
+          redirectVectors.push({
+            sourceUrl: sc.source || 'bundle.js',
+            parameter: f.source || 'client_navigation_sink',
+            destination: `${f.trace.join(' -> ')} (line ${f.sinkLine}:${f.sinkCol})`,
+            schemeRisk: 'CLIENT_JS_REDIRECT',
+            line: f.sinkLine,
+            column: f.sinkCol
+          });
+        });
+        continue;
+      }
+
+      // If AST specifically saw guarded URL_NAVIGATION flows and zero unguarded flows, skip regex fallback
+      if (anyAstNav.length > 0 && unguardedAstNav.length === 0) {
+        continue;
+      }
+
+      // 3b. Regex fallback for inline single-line expressions
       const m = sc.code.match(JS_REDIRECT_SINK_REGEX);
       if (m) {
-        // Check enclosing slice for relative-path / origin-allowlist validation (reduces false positives)
         const slice = sc.code.slice(Math.max(0, m.index - 80), Math.min(sc.code.length, m.index + 240));
         const hasGuard = /startsWith\s*\(\s*['"]\/['"]\)|!.*\.startsWith\s*\(\s*['"]\/\/['"]\)|ALLOWED_|ALLOWLIST|encodeURIComponent\s*\(|new\s+URL\s*\([^)]+\)\.origin\s*===/.test(slice);
         if (!hasGuard) {
+          const line = sc.code.slice(0, m.index).split('\n').length;
           redirectVectors.push({
             sourceUrl: sc.source || 'bundle.js',
             parameter: 'client_navigation_sink',
             destination: m[0].slice(0, 100).replace(/\s+/g, ' '),
-            schemeRisk: 'CLIENT_JS_REDIRECT'
+            schemeRisk: 'CLIENT_JS_REDIRECT',
+            line,
+            column: 1
           });
         }
       }
@@ -102,6 +131,8 @@ export class DomNavigationAuditor {
         verificationStatus: VERIFICATION_STATUS.OBSERVED,
         affectedUrl: sample.sourceUrl || targetUrl,
         parameter: sample.parameter,
+        line: sample.line || 1,
+        column: sample.column || 1,
         evidence: `Redirect vector "${sample.parameter}" references off-origin or dynamic target: "${sample.destination}".`,
         explanation: 'Unvalidated redirect parameters allow attackers to bounce trusted domain links onto phishing pages, leak OAuth codes/tokens via Referer/redirect tricks, or reach javascript: sinks (CWE-601).',
         remediation: 'Restrict redirects to relative same-origin paths (starting with single "/" and not "//") or validate destinations against an explicit hostname allowlist.',

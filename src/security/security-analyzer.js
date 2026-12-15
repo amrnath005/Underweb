@@ -58,6 +58,9 @@ import { TemplateUploadAuditor } from './template-upload-auditor.js';
 import { BaaSEnvAuditor } from './baas-env-auditor.js';
 import { PlainEnglishTranslator } from './plain-english-translator.js';
 import { SeniorChainReasoner } from './senior-chain-reasoner.js';
+import { TemplateEngine } from './template-engine.js';
+import { ReconIntelligencePack } from './recon-intelligence-pack.js';
+import { LocalLabMode } from './local-lab-mode.js';
 import { RemediationBlueprint } from './remediation-blueprint.js';
 import { FindingModel } from './finding-model.js';
 
@@ -74,12 +77,14 @@ export class SecurityAnalyzer {
    * @param {Array<object>} [rawCookies=[]]
    * @returns {object} Security Profile
    */
-  static analyze(sessionSnapshot, rawCookies = []) {
+  static analyze(sessionSnapshot, rawCookies = [], options = {}) {
     if (!sessionSnapshot) {
       return this._createInsufficientReport();
     }
 
     rawCookies = Array.isArray(rawCookies) ? rawCookies : [];
+    const customTemplates = options && Array.isArray(options.customTemplates) ? options.customTemplates : [];
+    const customSecListWords = options && Array.isArray(options.customSecListWords) ? options.customSecListWords : [];
 
     const {
       url = '',
@@ -944,6 +949,23 @@ export class SecurityAnalyzer {
     }
 
     // -------------------------------------------------------------
+    // CATEGORY 41: Nuclei-Style Declarative Passive Templates & SecLists Intel
+    // -------------------------------------------------------------
+    const templateReport = TemplateEngine.evaluate(sessionSnapshot, rawCookies, customTemplates);
+    if (Array.isArray(templateReport.findings)) {
+      templateReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'CRITICAL' ? 10 : (f.severity === 'HIGH' ? 5 : 0),
+          scoreExplanation: `Declarative rule match (${f.templateId}): ${f.title}`
+        });
+      });
+    }
+    const secListIntel = ReconIntelligencePack.classifySecListArtifacts(sessionSnapshot, customSecListWords);
+
+    // -------------------------------------------------------------
     // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
     // -------------------------------------------------------------
     const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
@@ -1057,8 +1079,11 @@ export class SecurityAnalyzer {
         scoreExplanation: f.scoreExplanation || `Deducted ${deduction} points from security posture score for ${f.title || id}.`,
         resourceScope: f.resourceScope || (f.isMainDocument ? 'MAIN_DOCUMENT' : 'SUBRESOURCE'),
         partyScope: f.partyScope || (f.isFirstParty ? 'FIRST_PARTY' : 'THIRD_PARTY'),
+        line: f.line || f.startLine || 1,
+        column: f.column || f.startColumn || 1,
         blueprint: RemediationBlueprint.build({ ...f, id, severity: sev, explanation, remediation }),
-        plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, explanation, remediation })
+        plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, explanation, remediation }),
+        fieldGuide: ReconIntelligencePack.lookupFieldGuide({ ...f, id, category: f.category, cwe: f.cwe, affectedUrl: f.affectedUrl || mainUrl })
       };
     });
 
@@ -1151,6 +1176,8 @@ export class SecurityAnalyzer {
       ssrfSurface: ssrfReport,
       templateUpload: templateUploadReport,
       baasSurface: baasReport,
+      templateAudit: templateReport,
+      secListIntel,
       cspViolations: Array.isArray(runtime.cspViolations) ? runtime.cspViolations : [],
       bundleArtifactsCount: Array.isArray(runtime.bundleArtifacts) ? runtime.bundleArtifacts.length : 0,
       endpoints: endpointReport.endpoints,
@@ -1173,6 +1200,9 @@ export class SecurityAnalyzer {
     resultReport.blastRadius = BlastRadiusCalculator.calculate(resultReport, sessionSnapshot, rawCookies);
     resultReport.compliance = ComplianceMatrix.evaluate(resultReport);
     resultReport.veteranChains = SeniorChainReasoner.synthesize(resultReport, sessionSnapshot, rawCookies);
+    resultReport.sinkDefenseMatrix = ReconIntelligencePack.buildSinkDefenseMatrix(resultReport);
+    resultReport.cliHandoff = ReconIntelligencePack.generateCliHandoff(sessionSnapshot, resultReport);
+    resultReport.localLabBenchmark = LocalLabMode.evaluateLabBenchmark(sessionSnapshot, resultReport);
     return resultReport;
   }
 
@@ -1240,7 +1270,7 @@ export class SecurityAnalyzer {
       isolationMatrix: { isolation: {}, corsPolicies: [], findings: [] },
       idorStudio: { candidateEndpoints: [], stats: { totalCandidates: 0, mutatingCount: 0, sequentialIdCount: 0, highRiskCount: 0 }, findings: [], diffMatrix: [] },
       fraudShield: { riskLevel: 'SAFE', riskScore: 0, alerts: [], findings: [], stats: { alertsCount: 0, formsInspected: 0 } },
-      jsAstAudit: { obfuscationHits: [], hiddenRoutes: [], featureFlags: [], findings: [], stats: { scriptsAudited: 0, obfuscationCount: 0, hiddenRoutesCount: 0, featureFlagsCount: 0 } },
+      jsAstAudit: { obfuscationHits: [], hiddenRoutes: [], featureFlags: [], decodedStrings: [], taintFlows: [], astRuleHits: [], findings: [], stats: { scriptsAudited: 0, obfuscationCount: 0, hiddenRoutesCount: 0, featureFlagsCount: 0, taintFlowsCount: 0, astRuleHitsCount: 0 } },
       oauthAudit: { flows: [], findings: [], stats: { flowsObserved: 0, missingPkceCount: 0, missingStateCount: 0, implicitLeakCount: 0 } },
       swCacheAudit: { serviceWorkers: [], cacheDiscrepancies: [], findings: [], stats: { serviceWorkersCount: 0, cacheDiscrepanciesCount: 0, cacheDeceptionRiskCount: 0 } },
       hydrationAudit: { leakedPaths: [], findings: [], stats: { storesInspected: 0, totalLeaks: 0 } },
@@ -1257,6 +1287,11 @@ export class SecurityAnalyzer {
       ssrfSurface: { internalTargets: [], proxySurfaces: [], findings: [], stats: { internalTargetsCount: 0, proxySurfacesCount: 0 } },
       templateUpload: { templateSinks: [], cstiSurfaces: [], uploadRisks: [], findings: [], stats: { templateSinksCount: 0, cstiSurfacesCount: 0, uploadRisksCount: 0 } },
       baasSurface: { backends: [], privilegedLeaks: [], findings: [], stats: { backendsCount: 0, privilegedLeaksCount: 0 } },
+      templateAudit: { matches: [], findings: [], stats: { templatesEvaluated: 0, builtinCount: 0, customCount: 0, matchedCount: 0, skippedActiveCount: 0 } },
+      secListIntel: { hits: [], stats: { candidatesScanned: 0, hitsCount: 0, customWordsCount: 0 } },
+      sinkDefenseMatrix: [],
+      cliHandoff: { domain: '-', urlsTxt: '', routesTxt: '', nucleiCmd: '', semgrepCmd: '', curlAuditCmd: '', stats: { urlsCount: 0, routesCount: 0 } },
+      localLabBenchmark: { isLocalhost: false, appType: 'GENERIC_LOCALHOST', appLabel: 'Not Assessed', detectedCount: 0, totalChecks: 0, detectionRatePercent: 0, challenges: [] },
       cspViolations: [],
       bundleArtifactsCount: 0,
       veteranChains: [],

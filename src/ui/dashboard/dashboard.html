@@ -825,6 +825,63 @@
               </div>
             </div>
           </div>
+
+          <!-- SUB-PANEL 5: Declarative Passive Rule Engine (Nuclei-Style) & SecLists Intel -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px; margin-bottom:16px;">
+            <div class="card" style="border-left: 3px solid #06b6d4;">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <span class="card-title">Declarative Passive Rule Engine (Nuclei-Style)</span>
+                  <p style="font-size:11px; color:var(--text-secondary); margin-top:2px;">Matches built-in &amp; custom JSON/YAML templates against observed telemetry.</p>
+                </div>
+                <span id="templateEngineBadge" class="badge badge-emerald">0 Matches</span>
+              </div>
+              <div id="templateEngineMatchesList" style="padding:12px; font-size:12px; max-height:220px; overflow-y:auto;">No declarative passive templates matched observed telemetry.</div>
+              <details style="padding:0 12px 12px 12px;">
+                <summary style="cursor:pointer; font-size:11.5px; font-weight:600; color:var(--accent);">Import Custom JSON/YAML Rules &amp; SecList Words</summary>
+                <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
+                  <textarea id="customTemplatesInput" rows="4" placeholder='Paste JSON array or YAML template (id, info, matchers)...' style="width:100%; font-family:monospace; font-size:11px; padding:6px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary);"></textarea>
+                  <input id="customSecListInput" type="text" placeholder="Optional passive SecList keywords (comma-separated, e.g. admin-v2, graphql, backup)" style="width:100%; font-size:11px; padding:6px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary);">
+                  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button id="btnSaveCustomRules" class="btn btn-sm btn-primary" style="font-size:11px;">Save &amp; Apply Rules</button>
+                    <button id="btnResetCustomRules" class="btn btn-sm btn-outline" style="font-size:11px;">Reset</button>
+                    <span id="customRulesStatus" style="font-size:11px; color:var(--text-secondary);"></span>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <div class="card" style="border-left: 3px solid #f59e0b;">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <span class="card-title">SecLists Passive Route &amp; Parameter Intel</span>
+                  <p style="font-size:11px; color:var(--text-secondary); margin-top:2px;">Passively classifies observed URLs, JS routes, and params with zero brute-forcing.</p>
+                </div>
+                <span id="secListHitsBadge" class="badge badge-neutral">0 Hits</span>
+              </div>
+              <div id="secListHitsList" style="padding:12px; font-size:12px; max-height:260px; overflow-y:auto;">No sensitive SecList pattern hits observed in passive telemetry.</div>
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 6: Sink-to-Defense Verification Matrix & CLI Handoff -->
+          <div class="card" style="border-left: 3px solid #10b981;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="card-title">Sink-to-Defense Verification Matrix &amp; External CLI Handoff</span>
+                <p style="font-size:11px; color:var(--text-secondary); margin-top:2px;">Maps observed client sinks to WAF/code defense checks and exports ready-to-run terminal commands.</p>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span id="sinkDefenseBadge" class="badge badge-emerald">0 Surfaces</span>
+                <button id="btnCopyCliUrls" class="btn btn-sm btn-outline" style="font-size:10.5px;">Copy urls.txt</button>
+                <button id="btnCopyCliNuclei" class="btn btn-sm btn-outline" style="font-size:10.5px;">Copy nuclei cmd</button>
+                <button id="btnCopyCliSemgrep" class="btn btn-sm btn-outline" style="font-size:10.5px;">Copy semgrep cmd</button>
+              </div>
+            </div>
+            <div style="padding:12px; display:grid; grid-template-columns:1fr; gap:10px;">
+              <div id="sinkDefenseMatrixList" style="font-size:12px;">No active sink-to-defense matrices triggered for this target.</div>
+              <pre id="cliHandoffPreview" style="margin:0; background:var(--bg-muted); padding:10px; border-radius:6px; font-size:11px; font-family:monospace; overflow-x:auto; white-space:pre-wrap;"></pre>
+            </div>
+          </div>
         </section>
 
         <!-- 07. OPENAPI 3.1 STUDIO -->
@@ -1295,6 +1352,10 @@
                 <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Feature Flags</span>
                 <div id="jsAstStatFlags" style="font-size:20px; font-weight:700; color:#f59e0b; margin-top:4px;">0</div>
               </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">AST Taint Flows</span>
+                <div id="jsAstStatTaintFlows" style="font-size:20px; font-weight:700; color:#8b5cf6; margin-top:4px;">0</div>
+              </div>
             </div>
           </div>
           <div class="card">
@@ -1558,6 +1619,29 @@
               <span id="baasSurfaceBadge" class="badge badge-emerald">0 Backends</span>
             </div>
             <div id="baasSurfaceList" style="padding:12px; font-size:12px; color:var(--text-secondary);">No Cloud BaaS endpoints or exposed client secret variables detected.</div>
+          </div>
+
+          <!-- OWASP Juice Shop / WebGoat Localhost Learning & Benchmark Lab -->
+          <div class="card" style="margin-top:14px; border-left: 3px solid #6366f1;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">OWASP Juice Shop / WebGoat Localhost Lab &amp; Benchmark</span>
+                <p style="font-size:11px; color:var(--text-secondary); margin-top:2px;">Guided learning &amp; accuracy benchmark when auditing local practice sandboxes (localhost/127.0.0.1).</p>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span id="localLabBadge" class="badge badge-neutral">Non-Local</span>
+                <span id="localLabScoreBadge" class="badge badge-emerald">0% Detected</span>
+              </div>
+            </div>
+            <div style="padding:12px; font-size:12px;">
+              <div id="localLabSummary" style="margin-bottom:8px; font-weight:600;">Analyzing target environment...</div>
+              <div id="localLabChecklist" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--border);">
+                <input id="localLabAuthToken" type="text" placeholder="Authorization Token (localhost lab only)" style="font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary); min-width:220px;">
+                <button id="btnRunLocalLabChecks" class="btn btn-sm btn-primary" style="font-size:11px;">Run Authorized Localhost Lab Check</button>
+                <div id="localLabActiveResults" style="font-size:11px; color:var(--text-secondary); width:100%;"></div>
+              </div>
+            </div>
           </div>
         </section>
 

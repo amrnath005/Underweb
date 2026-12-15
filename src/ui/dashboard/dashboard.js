@@ -28,6 +28,9 @@ import { HardeningPackGenerator } from '../../security/hardening-pack-generator.
 import { SessionDiffEngine } from '../../security/session-diff-engine.js';
 import { DnsSpoofAuditor } from '../../infrastructure/dns-spoof-auditor.js';
 import { ComplianceMatrix } from '../../security/compliance-matrix.js';
+import { TemplateEngine } from '../../security/template-engine.js';
+import { LocalLabMode } from '../../security/local-lab-mode.js';
+import { ActiveVerificationInterface } from '../../security/active-verifier.js';
 import { KNOWLEDGE_BASE } from '../../../data/providers.js';
 import { StorageManager } from '../../storage/indexeddb.js';
 import { TimeUtils } from '../../utils/time-utils.js';
@@ -50,6 +53,18 @@ let catalogedApis = [];
 let detectedTrackers = [];
 let isRecordingClick = false;
 let plainEnglishMode = localStorage.getItem('uw-plain-mode') !== 'false';
+let lastObservedCookies = [];
+
+function getCustomRuleOptions() {
+  const rawTpl = localStorage.getItem('uw-custom-templates') || '';
+  const rawWords = localStorage.getItem('uw-custom-seclist') || '';
+  const parsedTpl = rawTpl ? TemplateEngine.parseCustomTemplates(rawTpl) : { templates: [], errors: [] };
+  const words = rawWords.split(',').map(w => w.trim()).filter(Boolean);
+  return {
+    customTemplates: parsedTpl.templates || [],
+    customSecListWords: words
+  };
+}
 
 function createEmptySession(tabId, url = '', title = '') {
   let host = '';
@@ -1073,7 +1088,8 @@ function renderPrivacyTab(cookies) {
 }
 
 function renderSecurityTab(cookies) {
-  const sec = SecurityAnalyzer.analyze(currentSession, cookies);
+  lastObservedCookies = Array.isArray(cookies) ? cookies : [];
+  const sec = SecurityAnalyzer.analyze(currentSession, lastObservedCookies, getCustomRuleOptions());
 
   // 1. Grade circle
   const circle = document.getElementById('securityScoreCircle');
@@ -2271,6 +2287,140 @@ function renderBugBountyTab(sec) {
       });
     }
   }
+
+  // 5. Declarative Passive Rule Engine (Nuclei-Style)
+  const tplAudit = sec.templateAudit || { matches: [], stats: {} };
+  const tplBadge = document.getElementById('templateEngineBadge');
+  const tplList = document.getElementById('templateEngineMatchesList');
+  if (tplBadge) {
+    const mCount = (tplAudit.matches || []).length;
+    const totalEval = tplAudit.stats?.templatesEvaluated || 0;
+    tplBadge.textContent = `${mCount} Hit${mCount === 1 ? '' : 's'} / ${totalEval} Rules`;
+    tplBadge.className = `badge ${mCount > 0 ? 'badge-rose' : 'badge-emerald'}`;
+  }
+  if (tplList) {
+    const matches = tplAudit.matches || [];
+    if (matches.length === 0) {
+      tplList.innerHTML = '<span style="color:var(--text-secondary);">No declarative passive templates matched observed telemetry.</span>';
+    } else {
+      tplList.innerHTML = matches.map(m => {
+        const cls = (m.severity === 'CRITICAL' || m.severity === 'HIGH') ? 'badge-rose' : (m.severity === 'MEDIUM' ? 'badge-amber' : 'badge-cyan');
+        return `<div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px; border:1px solid var(--border);"><span class="badge ${cls}" style="font-size:10px;">${escapeHtml(m.severity)}</span> <code>${escapeHtml(m.templateId)}</code> — <strong>${escapeHtml(m.name)}</strong><div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(m.evidence)}</div></div>`;
+      }).join('');
+    }
+  }
+
+  const tplTextarea = document.getElementById('customTemplatesInput');
+  const secListInput = document.getElementById('customSecListInput');
+  const rulesStatus = document.getElementById('customRulesStatus');
+  if (tplTextarea && !tplTextarea._initialized) {
+    tplTextarea._initialized = true;
+    tplTextarea.value = localStorage.getItem('uw-custom-templates') || '';
+  }
+  if (secListInput && !secListInput._initialized) {
+    secListInput._initialized = true;
+    secListInput.value = localStorage.getItem('uw-custom-seclist') || '';
+  }
+
+  const btnSaveRules = document.getElementById('btnSaveCustomRules');
+  if (btnSaveRules && !btnSaveRules._bound) {
+    btnSaveRules._bound = true;
+    btnSaveRules.addEventListener('click', () => {
+      const rawTpl = tplTextarea ? tplTextarea.value.trim() : '';
+      const rawWords = secListInput ? secListInput.value.trim() : '';
+      const parsed = rawTpl ? TemplateEngine.parseCustomTemplates(rawTpl) : { templates: [], errors: [] };
+      localStorage.setItem('uw-custom-templates', rawTpl);
+      localStorage.setItem('uw-custom-seclist', rawWords);
+      if (rulesStatus) {
+        rulesStatus.textContent = parsed.errors.length > 0
+          ? `Saved with warning: ${parsed.errors[0]}`
+          : `Active: ${parsed.templates.length} custom rule(s)`;
+      }
+      renderSecurityTab(lastObservedCookies);
+    });
+  }
+
+  const btnResetRules = document.getElementById('btnResetCustomRules');
+  if (btnResetRules && !btnResetRules._bound) {
+    btnResetRules._bound = true;
+    btnResetRules.addEventListener('click', () => {
+      localStorage.removeItem('uw-custom-templates');
+      localStorage.removeItem('uw-custom-seclist');
+      if (tplTextarea) tplTextarea.value = '';
+      if (secListInput) secListInput.value = '';
+      if (rulesStatus) rulesStatus.textContent = 'Custom rules cleared.';
+      renderSecurityTab(lastObservedCookies);
+    });
+  }
+
+  // 6. SecLists Passive Route & Parameter Intelligence
+  const secList = sec.secListIntel || { hits: [], stats: {} };
+  const secBadge = document.getElementById('secListHitsBadge');
+  const secListEl = document.getElementById('secListHitsList');
+  if (secBadge) {
+    const cnt = (secList.hits || []).length;
+    secBadge.textContent = `${cnt} Hit${cnt === 1 ? '' : 's'}`;
+    secBadge.className = `badge ${cnt > 0 ? 'badge-amber' : 'badge-neutral'}`;
+  }
+  if (secListEl) {
+    const hits = secList.hits || [];
+    if (hits.length === 0) {
+      secListEl.innerHTML = '<span style="color:var(--text-secondary);">No sensitive SecList pattern hits observed in passive telemetry.</span>';
+    } else {
+      secListEl.innerHTML = hits.slice(0, 30).map(h => {
+        const cls = h.severity === 'HIGH' ? 'badge-rose' : (h.severity === 'MEDIUM' ? 'badge-amber' : 'badge-cyan');
+        return `<div style="margin-bottom:6px;"><span class="badge ${cls}" style="font-size:10px;">${escapeHtml(h.bucket)}</span> <code>${escapeHtml(h.artifact)}</code><div style="font-size:11px; color:var(--text-secondary);">${escapeHtml(h.reason)}</div></div>`;
+      }).join('');
+    }
+  }
+
+  // 7. Sink-to-Defense Verification Matrix & CLI Handoff
+  const sdm = sec.sinkDefenseMatrix || [];
+  const sdmBadge = document.getElementById('sinkDefenseBadge');
+  const sdmList = document.getElementById('sinkDefenseMatrixList');
+  const cliPre = document.getElementById('cliHandoffPreview');
+  const cli = sec.cliHandoff || { urlsTxt: '', nucleiCmd: '', semgrepCmd: '', curlAuditCmd: '' };
+  if (sdmBadge) {
+    sdmBadge.textContent = `${sdm.length} Surface${sdm.length === 1 ? '' : 's'}`;
+    sdmBadge.className = `badge ${sdm.length > 0 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+  if (sdmList) {
+    if (sdm.length === 0) {
+      sdmList.innerHTML = '<span style="color:var(--text-secondary);">No active sink-to-defense matrices triggered for this target.</span>';
+    } else {
+      sdmList.innerHTML = sdm.map(m => `
+        <div style="margin-bottom:8px; padding:8px 10px; background:var(--bg-muted); border:1px solid var(--border); border-radius:4px;">
+          <strong>${escapeHtml(m.sinkCategory)}</strong> (${m.observedCount})
+          <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;"><strong>Vectors Blocked by Controls:</strong> ${escapeHtml(m.vectorClasses.join(' • '))}</div>
+          <div style="font-size:11px; color:#10b981; margin-top:2px;"><strong>Defense Control:</strong> ${escapeHtml(m.defenseControl)}</div>
+          <div style="font-size:10.5px; font-family:monospace; color:var(--text-muted); margin-top:2px;">Canary (localhost lab): ${escapeHtml(m.localhostCanary)}</div>
+        </div>
+      `).join('');
+    }
+  }
+  if (cliPre) {
+    cliPre.textContent = [cli.curlAuditCmd, '', cli.nucleiCmd, '', cli.semgrepCmd].filter(Boolean).join('\n');
+  }
+
+  const bindCopyCli = (btnId, getText) => {
+    const btn = document.getElementById(btnId);
+    if (btn && !btn._bound) {
+      btn._bound = true;
+      btn.addEventListener('click', () => {
+        const txt = getText();
+        if (navigator.clipboard && txt) {
+          navigator.clipboard.writeText(txt).then(() => {
+            const orig = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = orig; }, 1400);
+          }).catch(() => {});
+        }
+      });
+    }
+  };
+  bindCopyCli('btnCopyCliUrls', () => (currentSecurityReport?.cliHandoff?.urlsTxt) || '');
+  bindCopyCli('btnCopyCliNuclei', () => (currentSecurityReport?.cliHandoff?.nucleiCmd) || '');
+  bindCopyCli('btnCopyCliSemgrep', () => (currentSecurityReport?.cliHandoff?.semgrepCmd) || '');
 }
 
 function showFindingModal(f) {
@@ -2346,6 +2496,16 @@ function showFindingModal(f) {
         <div>
           <div class="finding-field-label">Exact Solution / Copy-Paste Fix</div>
           <pre style="margin: 0; font-size: 11px; font-family: monospace; background: var(--bg-muted); padding: 10px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap;">${escapeHtml(f.blueprint.exactFix)}</pre>
+        </div>
+      ` : ''}
+
+      ${f.fieldGuide ? `
+        <div style="background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.3); padding: 10px; border-radius: 6px; font-size: 12px; line-height: 1.5;">
+          <strong style="color: #6366f1;">Security Field Guide — ${escapeHtml(f.fieldGuide.topic)}</strong>
+          ${f.line > 1 ? ` <span class="badge badge-slate" style="font-size:10px;">Line ${f.line}:${f.column || 1}</span>` : ''}
+          <div style="margin-top:4px;"><strong>Mechanism:</strong> ${escapeHtml(f.fieldGuide.mechanism)}</div>
+          <div style="margin-top:4px;"><strong>Authorized Check:</strong> <code>${escapeHtml(f.fieldGuide.authorizedVerification)}</code></div>
+          <div style="margin-top:4px; font-size:11px; color:var(--text-secondary);"><strong>DevTools / Ref:</strong> ${escapeHtml(f.fieldGuide.devToolsCheck)} (${escapeHtml(f.fieldGuide.reference)})</div>
         </div>
       ` : ''}
 
@@ -3180,20 +3340,34 @@ function renderJsAstTab(sec) {
   const routes = ast.hiddenRoutes || [];
   const flags = ast.featureFlags || [];
   const decoded = ast.decodedStrings || [];
+  const taintFlows = ast.taintFlows || [];
+  const astRuleHits = ast.astRuleHits || [];
 
   const obfEl = document.getElementById('jsAstStatObfuscation');
   const routesEl = document.getElementById('jsAstStatRoutes');
   const flagsEl = document.getElementById('jsAstStatFlags');
+  const taintEl = document.getElementById('jsAstStatTaintFlows');
   const badge = document.getElementById('jsAstCountBadge');
   const tbody = document.getElementById('jsAstTbody');
 
   if (obfEl) obfEl.textContent = obf.length;
   if (routesEl) routesEl.textContent = routes.length;
   if (flagsEl) flagsEl.textContent = flags.length;
-  if (badge) badge.textContent = `${routes.length} Routes / ${decoded.length} Decoded`;
+  if (taintEl) taintEl.textContent = taintFlows.length;
+  if (badge) badge.textContent = `${routes.length} Routes / ${taintFlows.length} Flows`;
 
   if (tbody) {
     const rows = [
+      ...taintFlows.map(tf => ({
+        cat: tf.sanitized ? 'AST_FLOW_SAFE' : 'AST_TAINT_FLOW',
+        val: `${(tf.trace || []).join(' -> ')} (L${tf.sinkLine}:${tf.sinkCol})${tf.sanitized ? ' [Sanitized/Guarded]' : ' [UNSANITIZED]'}`,
+        src: tf.scriptUrl || 'AST Engine'
+      })),
+      ...astRuleHits.map(r => ({
+        cat: 'AST_RULE',
+        val: `[${r.ruleId}] ${r.title} (L${r.line}:${r.column})`,
+        src: r.scriptUrl || 'AST Engine'
+      })),
       ...obf.map(h => ({ cat: 'OBFUSCATION', val: `${h.technique}: ${h.snippet}`, src: h.source })),
       ...routes.map(r => ({ cat: 'HIDDEN_ROUTE', val: r, src: 'JS Bundle' })),
       ...flags.map(f => ({ cat: 'FEATURE_FLAG', val: `${f.flag} = ${f.value}`, src: f.source })),
@@ -3206,7 +3380,9 @@ function renderJsAstTab(sec) {
       rows.slice(0, 80).forEach(r => {
         const tr = document.createElement('tr');
         tr.style.borderBottom = '1px solid var(--border)';
-        const cls = r.cat === 'OBFUSCATION' ? 'badge-rose' : (r.cat === 'FEATURE_FLAG' ? 'badge-amber' : 'badge-cyan');
+        const cls = (r.cat === 'OBFUSCATION' || r.cat === 'AST_TAINT_FLOW' || r.cat === 'AST_RULE')
+          ? 'badge-rose'
+          : (r.cat === 'FEATURE_FLAG' ? 'badge-amber' : (r.cat === 'AST_FLOW_SAFE' ? 'badge-emerald' : 'badge-cyan'));
         tr.innerHTML = `
           <td style="padding:8px 12px;"><span class="badge ${cls}">${escapeHtml(r.cat)}</span></td>
           <td style="padding:8px 12px; font-family:monospace; font-size:11.5px; word-break:break-all;">${escapeHtml(r.val)}</td>
@@ -3489,6 +3665,74 @@ function renderDefenseTab(sec) {
   if (topBadge) {
     topBadge.textContent = `${totalDefenseRisks} Risk${totalDefenseRisks === 1 ? '' : 's'}`;
     topBadge.className = `badge ${totalDefenseRisks > 0 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+
+  // Localhost Practice Lab & Benchmark (Juice Shop / WebGoat)
+  const lab = (sec && sec.localLabBenchmark) || { isLocalhost: false, appLabel: 'Not Assessed', detectedCount: 0, totalChecks: 0, detectionRatePercent: 0, challenges: [] };
+  const labBadge = document.getElementById('localLabBadge');
+  const labScoreBadge = document.getElementById('localLabScoreBadge');
+  const labSummary = document.getElementById('localLabSummary');
+  const labList = document.getElementById('localLabChecklist');
+  const btnLabRun = document.getElementById('btnRunLocalLabChecks');
+
+  if (labBadge) {
+    labBadge.textContent = lab.isLocalhost ? 'LOCAL LAB ACTIVE' : 'Non-Local Target';
+    labBadge.className = `badge ${lab.isLocalhost ? 'badge-cyan' : 'badge-neutral'}`;
+  }
+  if (labScoreBadge) {
+    labScoreBadge.textContent = `${lab.detectionRatePercent || 0}% Detected (${lab.detectedCount}/${lab.totalChecks})`;
+    labScoreBadge.className = `badge ${lab.detectionRatePercent >= 60 ? 'badge-emerald' : 'badge-amber'}`;
+  }
+  if (labSummary) {
+    labSummary.textContent = `${lab.appLabel} — Client-Observable Security Benchmark`;
+  }
+  if (labList) {
+    const challenges = lab.challenges || [];
+    if (challenges.length === 0) {
+      labList.innerHTML = '<span style="color:var(--text-secondary);">Open localhost / OWASP Juice Shop / WebGoat or a demo snapshot to view guided lab benchmarks.</span>';
+    } else {
+      labList.innerHTML = challenges.map(ch => `
+        <div style="padding:8px 10px; border:1px solid var(--border); border-radius:4px; background:var(--bg-muted);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong>${escapeHtml(ch.name)}</strong>
+            <span class="badge ${ch.detected ? 'badge-emerald' : 'badge-neutral'}" style="font-size:10px;">${ch.detected ? 'DETECTED' : 'NOT SEEN YET'}</span>
+          </div>
+          <div style="font-size:11px; color:var(--text-secondary); margin-top:3px;"><strong>Why It Breaks:</strong> ${escapeHtml(ch.whyItBreaks)}</div>
+          <div style="font-size:11px; color:#10b981; margin-top:2px;"><strong>Secure Fix:</strong> ${escapeHtml(ch.secureFix)}</div>
+        </div>
+      `).join('');
+    }
+  }
+
+  if (btnLabRun && !btnLabRun._bound) {
+    btnLabRun._bound = true;
+    btnLabRun.addEventListener('click', async () => {
+      const resultsEl = document.getElementById('localLabActiveResults');
+      const tokenEl = document.getElementById('localLabAuthToken');
+      const authToken = tokenEl ? tokenEl.value.trim() : '';
+      const targetUrl = currentSession?.url || '';
+      const curLab = (currentSecurityReport && currentSecurityReport.localLabBenchmark) || { appType: 'GENERIC_LOCALHOST' };
+      const verifier = new ActiveVerificationInterface({
+        enabled: true,
+        authorizationToken: authToken || null
+      });
+      if (!targetUrl || !verifier.canVerify(targetUrl).permitted) {
+        if (resultsEl) {
+          resultsEl.textContent = verifier.canVerify(targetUrl).reason || 'Local checks only run on localhost / 127.0.0.1 with an authorization token.';
+        }
+        return;
+      }
+      if (resultsEl) resultsEl.textContent = 'Running read-only localhost lab template check...';
+      try {
+        const origin = new URL(targetUrl).origin;
+        const checks = await LocalLabMode.runAuthorizedLabChecks(origin, verifier, curLab.appType);
+        if (resultsEl) {
+          resultsEl.innerHTML = checks.map(c => `<div><code>${escapeHtml(c.url || c.templateId)}</code> &rarr; <strong>${c.matched ? 'MATCHED' : `Status ${c.status || 'Checked'}`}</strong> (${escapeHtml(c.evidence || c.reason || '')})</div>`).join('');
+        }
+      } catch (err) {
+        if (resultsEl) resultsEl.textContent = `Local check error: ${err.message}`;
+      }
+    });
   }
 }
 

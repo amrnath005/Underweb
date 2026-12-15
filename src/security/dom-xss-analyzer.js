@@ -5,6 +5,7 @@
 // Conforms strictly to 7-property contract and unified finding model.
 
 import { FindingModel, VERIFICATION_STATUS, FINDING_CATEGORIES } from './finding-model.js';
+import { JsAstEngine } from './js-ast-engine.js';
 import { UrlUtils } from '../utils/url-utils.js';
 
 export const XSS_TYPES = {
@@ -77,6 +78,70 @@ export class DomXssAnalyzer {
 
     const flows = [];
     const findings = [];
+    const astCoveredKeys = new Set();
+
+    // 1. Semgrep-style AST Intraprocedural Taint Tracking (multi-hop + per-path sanitizer awareness)
+    const astResult = JsAstEngine.analyze(code, sourceUrl);
+    for (const af of astResult.taintFlows) {
+      if (!['HTML_BODY', 'JAVASCRIPT_CODE', 'HTML_ATTRIBUTE', 'URL_NAVIGATION'].includes(af.sinkContext)) {
+        continue;
+      }
+      astCoveredKeys.add(`${af.source}->${af.sink}`);
+      const flow = {
+        source: af.source,
+        sourceCategory: af.sourceCategory,
+        sourceLine: af.sourceLine || 1,
+        sourceCol: af.sourceCol || 1,
+        sink: af.sink,
+        sinkContext: af.sinkContext,
+        sinkLine: af.sinkLine || 1,
+        sinkCol: af.sinkCol || 1,
+        sanitized: !!af.sanitized,
+        sanitizedBy: af.sanitizedBy || [],
+        trace: af.trace || [],
+        scriptUrl: sourceUrl,
+        analysisMode: 'AST_TAINT'
+      };
+      flows.push(flow);
+
+      const verificationStatus = af.sanitized
+        ? VERIFICATION_STATUS.INCONCLUSIVE
+        : VERIFICATION_STATUS.POTENTIAL;
+
+      const severity = !af.sanitized && (af.sinkContext === XSS_CONTEXTS.HTML_BODY || af.sinkContext === XSS_CONTEXTS.JAVASCRIPT_CODE)
+        ? 'HIGH'
+        : 'MEDIUM';
+
+      findings.push(FindingModel.normalize({
+        id: `DOM_XSS_${af.sink.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`,
+        title: `AST Taint Flow: ${af.source} -> ${af.sink}`,
+        category: FINDING_CATEGORIES.XSS,
+        severity: af.sanitized ? 'LOW' : severity,
+        confidence: af.sanitized ? 'LOW' : 'HIGH',
+        verificationStatus,
+        affectedUrl: sourceUrl,
+        parameter: af.source,
+        line: af.sinkLine || 1,
+        column: af.sinkCol || 1,
+        taintTrace: (af.trace || []).join(' -> '),
+        evidence: `AST data-flow trace (${(af.trace || []).join(' -> ')}) at line ${af.sinkLine}:${af.sinkCol}. Sanitized: ${af.sanitized}`,
+        explanation: `AST taint tracking traced data from ${af.source} across ${(af.trace || []).length} hop(s) into ${af.sink} (${af.sinkContext}).`,
+        remediation: `Use safe DOM APIs such as Element.textContent instead of ${af.sink}, or sanitize inputs via DOMPurify.sanitize() before rendering.`,
+        limitations: af.sanitized
+          ? `Sanitizer/guard detected on data-flow path (${(af.sanitizedBy || []).join(', ') || 'guard'}); verify context-specific encoding.`
+          : 'Static AST taint tracking proves syntactic variable reachability; runtime input reachability depends on application execution.',
+        cwe: 'CWE-79',
+        cvss: af.sanitized ? 3.5 : 7.5,
+        cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N',
+        sinkContext: af.sinkContext,
+        sourceLocation: `${sourceUrl}:${af.sinkLine}:${af.sinkCol}`
+      }));
+    }
+
+    // 2. Fallback regex proximity scan only when AST pass did not already model flows in this script
+    if (flows.length > 0) {
+      return { flows, findings };
+    }
 
     // Check if code contains known sources and sinks
     const matchedSources = KNOWN_SOURCES.filter(s => s.pattern.test(code));
@@ -91,6 +156,7 @@ export class DomXssAnalyzer {
 
     for (const src of matchedSources) {
       for (const sink of matchedSinks) {
+        if (astCoveredKeys.has(`${src.name}->${sink.name}`)) continue;
         // Simple data-flow proximity check within script segments
         const lines = code.split('\n');
         let srcLine = -1;
@@ -109,7 +175,8 @@ export class DomXssAnalyzer {
           sinkContext: sink.context,
           sinkLine: sinkLine > 0 ? sinkLine : 1,
           sanitized: hasSanitizer,
-          scriptUrl: sourceUrl
+          scriptUrl: sourceUrl,
+          analysisMode: 'REGEX_PROXIMITY'
         };
         flows.push(flow);
 
@@ -131,6 +198,8 @@ export class DomXssAnalyzer {
           verificationStatus,
           affectedUrl: sourceUrl,
           parameter: src.name,
+          line: sinkLine > 0 ? sinkLine : 1,
+          column: 1,
           evidence: `Unvalidated data-flow from source "${src.name}" into execution sink "${sink.name}" (context: ${sink.context}). Sanitizer detected: ${hasSanitizer}`,
           explanation: `JavaScript data-flow identified where input read from ${src.name} reaches ${sink.name}. In ${sink.context} context, unneutralized input can execute arbitrary script in the victim's browser session.`,
           remediation: `Use safe DOM APIs such as Element.textContent instead of ${sink.name}. If HTML markup is required, sanitize inputs using DOMPurify.sanitize(). Ensure Content-Security-Policy disallows 'unsafe-inline' and 'unsafe-eval'.`,
@@ -141,7 +210,7 @@ export class DomXssAnalyzer {
           cvss: hasSanitizer ? 4.3 : 7.2,
           cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N',
           sinkContext: sink.context,
-          sourceLocation: `${sourceUrl}:${srcLine}`
+          sourceLocation: `${sourceUrl}:${srcLine > 0 ? srcLine : 1}`
         });
 
         findings.push(finding);

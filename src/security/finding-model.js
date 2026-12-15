@@ -180,7 +180,11 @@ export class FindingModel {
       // Traceability & Metadata
       canaryUsed: raw.canaryUsed || null,
       sinkContext: raw.sinkContext || null,
-      sourceLocation: raw.sourceLocation || null
+      sourceLocation: raw.sourceLocation || null,
+      line: raw.line || raw.startLine || 1,
+      column: raw.column || raw.startColumn || 1,
+      taintTrace: raw.taintTrace || null,
+      templateId: raw.templateId || null
     };
   }
 
