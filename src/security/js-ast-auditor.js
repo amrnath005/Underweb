@@ -58,6 +58,15 @@ export class JsAstAuditor {
     const decodedStrings = [];
     const seenFlags = new Set();
 
+    // Include compact extracted routes from full-length BundleStreamScanner passes
+    if (Array.isArray(runtime.bundleArtifacts)) {
+      for (const art of runtime.bundleArtifacts) {
+        if (art && Array.isArray(art.routes)) {
+          art.routes.forEach(r => { if (typeof r === 'string') hiddenRoutesSet.add(r); });
+        }
+      }
+    }
+
     for (const item of scriptsContent) {
       const { source, code } = item;
       const deob = JsLexerDeobfuscator.deobfuscate(code);

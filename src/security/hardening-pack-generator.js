@@ -123,6 +123,83 @@ export class HardeningPackGenerator {
       };
     }
 
+    if (platform === 'nextjs-middleware') {
+      const baasConnect = ((securityReport.baasSurface && securityReport.baasSurface.backends) || []).map(b => b.endpoint).filter(Boolean).join(' ');
+      return {
+        platform: 'Next.js Middleware',
+        filename: 'middleware.ts',
+        language: 'typescript',
+        missingControls,
+        content: [
+          'import { NextResponse, type NextRequest } from "next/server";',
+          '',
+          'export function middleware(request: NextRequest) {',
+          '  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");',
+          `  const connectExtra = "${baasConnect ? ` ${baasConnect}` : ''}";`,
+          '  const csp = [',
+          '    "default-src \'self\'",',
+          '    `script-src \'self\' \'nonce-${nonce}\' \'strict-dynamic\'`,',
+          '    "style-src \'self\' \'unsafe-inline\'",',
+          '    `connect-src \'self\'${connectExtra}`,',
+          '    "object-src \'none\'",',
+          '    "base-uri \'self\'",',
+          '    "form-action \'self\'",',
+          '    "frame-ancestors \'none\'"',
+          '  ].join("; ");',
+          '',
+          '  const res = NextResponse.next();',
+          '  res.headers.set("Content-Security-Policy", csp);',
+          '  res.headers.set("X-Content-Type-Options", "nosniff");',
+          '  res.headers.set("X-Frame-Options", "DENY");',
+          '  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");',
+          '  return res;',
+          '}'
+        ].join('\n')
+      };
+    }
+
+    if (platform === 'cloudflare') {
+      return {
+        platform: 'Cloudflare',
+        filename: 'cloudflare-security-headers.txt',
+        language: 'text',
+        missingControls,
+        content: [
+          '# Cloudflare Rules -> Transform Rules -> Modify Response Header',
+          ...finalEntries.map(([k, v]) => `Set static "${k}" = "${v}"`),
+          '',
+          '# Additional Cloudflare Edge Hardening:',
+          '# 1. SSL/TLS -> Always Use HTTPS = ON',
+          '# 2. Security -> WAF Rate Limiting on POST /api/* & /auth/* routes',
+          '# 3. Network -> Restrict Origin IP firewall rules to Cloudflare IPv4/IPv6 ranges only'
+        ].join('\n')
+      };
+    }
+
+    if (platform === 'supabase-rls') {
+      return {
+        platform: 'Supabase RLS',
+        filename: 'supabase-rls-lockdown.sql',
+        language: 'sql',
+        missingControls: ['Row Level Security (RLS)', 'Storage Bucket Policies'],
+        content: [
+          '-- Enable RLS on every application table (replace table_name as needed)',
+          'ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;',
+          '',
+          'CREATE POLICY "Users can only read their own rows"',
+          '  ON public.user_profiles FOR SELECT',
+          '  USING (auth.uid() = user_id);',
+          '',
+          'CREATE POLICY "Users can only update their own non-role columns"',
+          '  ON public.user_profiles FOR UPDATE',
+          '  USING (auth.uid() = user_id);',
+          '',
+          '-- Storage: verify private buckets require auth.uid() folder ownership',
+          '-- Keep SUPABASE_SERVICE_ROLE_KEY strictly on server routes (NEVER NEXT_PUBLIC_*)'
+        ].join('\n')
+      };
+    }
+
     if (platform === 'express') {
       const setters = finalEntries.map(([k, v]) => `  res.setHeader(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n');
       return {

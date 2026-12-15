@@ -402,6 +402,55 @@ export class IdorDiffStudio {
   }
 
   /**
+   * Passively diff two already-recorded browser tab snapshots (e.g., User A tab vs Guest/User B tab)
+   * on shared endpoint paths without issuing active replay traffic.
+   * @param {object} snapshotA
+   * @param {object} snapshotB
+   * @returns {object} { origin, comparedCount, results, findings }
+   */
+  static compareRecordedTabSnapshots(snapshotA = {}, snapshotB = {}) {
+    const apisA = Array.isArray(snapshotA?.runtime?.apis) ? snapshotA.runtime.apis : [];
+    const apisB = Array.isArray(snapshotB?.runtime?.apis) ? snapshotB.runtime.apis : [];
+    const results = [];
+    const findings = [];
+
+    const byPathB = new Map();
+    for (const b of apisB) {
+      if (!b || !b.url) continue;
+      try {
+        const u = new URL(b.url);
+        byPathB.set(`${b.method || 'GET'}:${u.pathname}`, b);
+      } catch {}
+    }
+
+    for (const a of apisA) {
+      if (!a || !a.url || !a.response) continue;
+      let pathKey;
+      try {
+        pathKey = `${a.method || 'GET'}:${new URL(a.url).pathname}`;
+      } catch {
+        continue;
+      }
+      const matchB = byPathB.get(pathKey);
+      if (!matchB || !matchB.response) continue;
+
+      const diff = this.diffSessions(
+        { status: a.status || 200, body: a.response },
+        { status: matchB.status || 200, body: matchB.response, isAnonymous: false },
+        { resourceUrl: a.url, paramValue: pathKey }
+      );
+      results.push({ endpoint: pathKey, urlA: a.url, urlB: matchB.url, ...diff });
+      if (diff.finding) findings.push(diff.finding);
+    }
+
+    return {
+      comparedCount: results.length,
+      results,
+      findings
+    };
+  }
+
+  /**
    * Generate side-by-side reproduction curl commands with safe masking.
    * @param {object} endpoint
    * @param {object} sessionA - { token, cookies }

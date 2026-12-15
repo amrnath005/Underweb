@@ -141,6 +141,14 @@
     } else if (type === 'PROTOTYPE_POLLUTION_CANARY') {
       runtimeState.prototypePollutedKeys = Array.isArray(data) ? data : [];
       dispatchTelemetry();
+    } else if (type === 'CSP_VIOLATION_OBSERVED') {
+      if (!runtimeState.cspViolations) runtimeState.cspViolations = [];
+      const dup = runtimeState.cspViolations.some(v => v.violatedDirective === data.violatedDirective && v.blockedURI === data.blockedURI);
+      if (!dup) {
+        runtimeState.cspViolations.push(data);
+        if (runtimeState.cspViolations.length > 30) runtimeState.cspViolations.shift();
+        dispatchTelemetry();
+      }
     }
   });
 

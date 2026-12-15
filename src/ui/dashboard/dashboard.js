@@ -1512,6 +1512,28 @@ function renderSecurityTab(cookies) {
     };
   }
 
+  // 9g. Live Browser CSP Violations Observer
+  const cspViolList = document.getElementById('cspViolationsList');
+  const cspViolBadge = document.getElementById('cspViolationsBadge');
+  const violations = Array.isArray(sec.cspViolations) ? sec.cspViolations : [];
+  if (cspViolBadge) {
+    cspViolBadge.textContent = `${violations.length} Blocked`;
+    cspViolBadge.className = `badge ${violations.length > 0 ? 'badge-amber' : 'badge-emerald'}`;
+  }
+  if (cspViolList) {
+    if (violations.length === 0) {
+      cspViolList.textContent = 'No runtime Content-Security-Policy violations observed on this page.';
+    } else {
+      cspViolList.innerHTML = violations.map(v => `
+        <div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px;">
+          <span class="badge badge-amber">${escapeHtml(v.violatedDirective)}</span>
+          <span class="badge badge-slate">${escapeHtml(v.disposition || 'enforce')}</span>
+          <code style="margin-left:6px;">${escapeHtml(v.blockedURI || 'inline')}</code>
+        </div>
+      `).join('');
+    }
+  }
+
   // 10. Findings List & Click-to-Inspect
   const findingsList = document.getElementById('securityFindingsList');
   if (findingsList) {
@@ -2997,6 +3019,46 @@ function renderIdorDiffTab(sec) {
         </div>
       `;
     });
+  }
+
+  // Passive Cross-Tab Recorded Snapshot Diff
+  const snapSelect = document.getElementById('idorSnapshotCompareSelect');
+  const btnSnapDiff = document.getElementById('btnRunSnapshotIdorDiff');
+  if (snapSelect) {
+    StorageManager.getAllSessions().then((savedList = []) => {
+      const currentVal = snapSelect.value;
+      snapSelect.innerHTML = '<option value="">Select saved session snapshot...</option>';
+      savedList.forEach(s => {
+        snapSelect.innerHTML += `<option value="${escapeHtml(s.id)}">${escapeHtml(s.primaryDomain || 'Tab')} (${escapeHtml((s.runtime?.apis || []).length)} APIs &bull; ${escapeHtml(new Date(s.startTime).toLocaleTimeString())})</option>`;
+      });
+      if (currentVal) snapSelect.value = currentVal;
+
+      if (btnSnapDiff && !btnSnapDiff._bound) {
+        btnSnapDiff._bound = true;
+        btnSnapDiff.addEventListener('click', async () => {
+          const resultEl = document.getElementById('idorLiveDiffResult');
+          const latestSaved = await StorageManager.getAllSessions();
+          const picked = latestSaved.find(s => String(s.id) === String(snapSelect.value));
+          if (!resultEl) return;
+          if (!picked) {
+            resultEl.textContent = 'Select a saved session snapshot to compare captured API responses passively.';
+            return;
+          }
+          const cross = IdorDiffStudio.compareRecordedTabSnapshots(currentSession || {}, picked);
+          if (cross.comparedCount === 0) {
+            resultEl.innerHTML = '<div style="padding:10px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border);">No overlapping API response paths captured between these two sessions yet.</div>';
+          } else {
+            resultEl.innerHTML = cross.results.map(r => `
+              <div style="margin-bottom:6px; padding:8px 10px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border);">
+                <span class="badge ${r.state === 'PROPERLY_ENFORCED' ? 'badge-emerald' : 'badge-amber'}">${escapeHtml(r.state)}</span>
+                <code style="margin-left:6px;">${escapeHtml(r.endpoint)}</code> &mdash;
+                Status ${r.statusA} vs ${r.statusB} | Shared Keys: ${r.sharedKeysCount}
+              </div>
+            `).join('');
+          }
+        });
+      }
+    }).catch(() => {});
   }
 
   renderIdorTable();

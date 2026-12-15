@@ -6,6 +6,7 @@ import { UrlUtils } from '../utils/url-utils.js';
 import { DomainUtils } from '../utils/domain-utils.js';
 import { FraudShieldAnalyzer } from '../security/fraud-shield-analyzer.js';
 import { LeakDetector } from '../security/leak-detector.js';
+import { BundleStreamScanner } from '../security/bundle-stream-scanner.js';
 
 const logger = new Logger('MessageRouter');
 
@@ -117,6 +118,7 @@ export class MessageRouter {
         if (message.payload.inlineScripts) session.runtime.inlineScripts = message.payload.inlineScripts;
         if (message.payload.fingerprintingEvents) session.runtime.fingerprintingEvents = message.payload.fingerprintingEvents;
         if (message.payload.prototypePollutedKeys) session.runtime.prototypePollutedKeys = message.payload.prototypePollutedKeys;
+        if (message.payload.cspViolations) session.runtime.cspViolations = message.payload.cspViolations;
         if (message.payload.security) {
           Object.assign(session.security, message.payload.security);
         }
@@ -251,21 +253,23 @@ export class MessageRouter {
       if (scripts.length === 0) return;
 
       if (!session.runtime.fetchedScripts) session.runtime.fetchedScripts = [];
+      if (!session.runtime.bundleArtifacts) session.runtime.bundleArtifacts = [];
       if (!session.runtime.sourceMapSources) session.runtime.sourceMapSources = [];
       if (!session.runtime.sourceMapUrls) session.runtime.sourceMapUrls = [];
 
-      const alreadyFetched = new Set(session.runtime.fetchedScripts.map(s => s.source));
+      const alreadyScanned = new Set(session.runtime.bundleArtifacts.map(a => a && a.source).filter(Boolean));
+      session.runtime.fetchedScripts.forEach(s => { if (s && s.source) alreadyScanned.add(s.source); });
 
       const firstPartyUrls = scripts
-        .filter(u => typeof u === 'string' && u.startsWith(pageOrigin) && !alreadyFetched.has(u))
-        .slice(0, Math.max(0, 8 - session.runtime.fetchedScripts.length));
+        .filter(u => typeof u === 'string' && u.startsWith(pageOrigin) && !alreadyScanned.has(u))
+        .slice(0, Math.max(0, 20 - session.runtime.bundleArtifacts.length));
 
       if (firstPartyUrls.length === 0) return;
 
       for (const scriptUrl of firstPartyUrls) {
         try {
           const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
+          const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
           const res = await fetch(scriptUrl, {
             method: 'GET',
             credentials: 'omit',
@@ -273,20 +277,24 @@ export class MessageRouter {
           });
           if (timer) clearTimeout(timer);
           if (!res.ok) continue;
-          const text = await res.text();
-          if (!text || text.length === 0) continue;
+          const fullText = await res.text();
+          if (!fullText || fullText.length === 0) continue;
 
-          session.runtime.fetchedScripts.push({
-            source: scriptUrl,
-            code: text.slice(0, 150000)
-          });
+          // Scan full text up to 2MB in transient memory so giant chunks never hide deep routes/banners
+          const artifact = BundleStreamScanner.scanChunk(scriptUrl, fullText.slice(0, 2000000));
+          session.runtime.bundleArtifacts.push(artifact);
+
+          if (session.runtime.fetchedScripts.length < 10) {
+            session.runtime.fetchedScripts.push({
+              source: scriptUrl,
+              code: fullText.slice(0, 150000)
+            });
+          }
 
           // Auto-resolve explicit //# sourceMappingURL= on same first-party origin
-          const tail = text.slice(-600);
-          const smMatch = tail.match(/\/\/[@#]\s*sourceMappingURL=([^\s]+)/);
-          if (smMatch && smMatch[1] && !smMatch[1].startsWith('data:')) {
+          if (artifact.sourceMappingUrl) {
             try {
-              const mapUrl = new URL(smMatch[1], scriptUrl).href;
+              const mapUrl = new URL(artifact.sourceMappingUrl, scriptUrl).href;
               if (mapUrl.startsWith(pageOrigin) && !session.runtime.sourceMapUrls.includes(mapUrl)) {
                 const mapCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                 const mapTimer = mapCtrl ? setTimeout(() => mapCtrl.abort(), 3000) : null;

@@ -5,6 +5,7 @@ import { DomainUtils } from '../utils/domain-utils.js';
 import { UrlUtils } from '../utils/url-utils.js';
 import { ResourceClassifier } from '../network/resource-classifier.js';
 import { Logger } from '../utils/logger.js';
+import { OriginReconAggregator } from './origin-recon-aggregator.js';
 
 const logger = new Logger('SessionManager');
 const MAX_REQUESTS_PER_TAB = 1000;
@@ -380,13 +381,18 @@ export class SessionManager {
   }
 
   /**
-   * Reset session on navigation.
+   * Reset session on navigation, carrying over accumulated same-origin recon telemetry.
    * @param {number} tabId
    * @param {string} newUrl
    */
   resetTab(tabId, newUrl = '') {
     logger.debug(`Resetting session for tab ${tabId}`);
-    this.sessions.set(tabId, new TabSession(tabId, newUrl));
+    const existing = this.sessions.get(tabId);
+    const nextSession = new TabSession(tabId, newUrl);
+    if (existing && nextSession.primaryApex && existing.primaryApex === nextSession.primaryApex) {
+      OriginReconAggregator.mergeSnapshotIntoSession(nextSession, existing.getSnapshot());
+    }
+    this.sessions.set(tabId, nextSession);
     this.schedulePersist(tabId);
   }
 

@@ -661,6 +661,18 @@
     });
   }
 
+  // Passive CSP violation listener (helps site owners catch broken/unblocked scripts in real time)
+  try {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      emitToContentScript('CSP_VIOLATION_OBSERVED', {
+        violatedDirective: e.violatedDirective || e.effectiveDirective || 'unknown',
+        blockedURI: String(e.blockedURI || '').slice(0, 200),
+        disposition: e.disposition || 'enforce',
+        timestamp: Date.now()
+      });
+    });
+  } catch {}
+
   // Periodic check for deferred/lazy loaded libraries and explicit rescan requests
   window.addEventListener('__UNDERWEB_RESCAN_REQUEST__', () => {
     inspectGlobals();

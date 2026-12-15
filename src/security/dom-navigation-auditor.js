@@ -77,12 +77,17 @@ export class DomNavigationAuditor {
       if (!sc || typeof sc.code !== 'string') continue;
       const m = sc.code.match(JS_REDIRECT_SINK_REGEX);
       if (m) {
-        redirectVectors.push({
-          sourceUrl: sc.source || 'bundle.js',
-          parameter: 'client_navigation_sink',
-          destination: m[0].slice(0, 100).replace(/\s+/g, ' '),
-          schemeRisk: 'CLIENT_JS_REDIRECT'
-        });
+        // Check enclosing slice for relative-path / origin-allowlist validation (reduces false positives)
+        const slice = sc.code.slice(Math.max(0, m.index - 80), Math.min(sc.code.length, m.index + 240));
+        const hasGuard = /startsWith\s*\(\s*['"]\/['"]\)|!.*\.startsWith\s*\(\s*['"]\/\/['"]\)|ALLOWED_|ALLOWLIST|encodeURIComponent\s*\(|new\s+URL\s*\([^)]+\)\.origin\s*===/.test(slice);
+        if (!hasGuard) {
+          redirectVectors.push({
+            sourceUrl: sc.source || 'bundle.js',
+            parameter: 'client_navigation_sink',
+            destination: m[0].slice(0, 100).replace(/\s+/g, ' '),
+            schemeRisk: 'CLIENT_JS_REDIRECT'
+          });
+        }
       }
     }
 

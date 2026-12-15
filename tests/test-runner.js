@@ -50,6 +50,7 @@ import { runDefenseSuiteTests } from './defense-suite.test.js';
 import { runAdvancedSurfaceTests } from './advanced-surface.test.js';
 import { runRuntimeTelemetryTests } from './runtime-telemetry.test.js';
 import { runVeteranIntelTests } from './veteran-intel.test.js';
+import { runRecon5x5Tests } from './recon-5x5.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1260,6 +1261,11 @@ runRuntimeTelemetryTests(suite, assert);
 // 46. Veteran Threat-Chain Reasoner, BaaS Auditor & Plain-English Mode
 // -------------------------------------------------------------
 runVeteranIntelTests(suite, assert);
+
+// -------------------------------------------------------------
+// 47. 5/5 Passive Recon Accumulation, Stream Scanner & Stack Packs
+// -------------------------------------------------------------
+runRecon5x5Tests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary
