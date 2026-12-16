@@ -263,4 +263,119 @@ export class LocalLabMode {
     }
     return results;
   }
+
+  /**
+   * Run non-destructive, strictly loopback-gated Pre-Production Dev QA verification checks:
+   * 1. Security Header Baseline (CSP / XCTO / XFO)
+   * 2. Arbitrary Untrusted Origin CORS Echo Check
+   * 3. Harmless Alphanumeric Canary Reflection Check in HTML vs JSON
+   * @param {string} targetOrigin - Loopback origin only (localhost / 127.0.0.1 / .local / .test)
+   * @param {import('./active-verifier.js').ActiveVerificationInterface} activeVerifier
+   * @param {object} [options={}]
+   * @param {Function|null} [fetchFn=null]
+   * @returns {Promise<object>}
+   */
+  static async runPreProductionDevQa(targetOrigin, activeVerifier, options = {}, fetchFn = null) {
+    if (!targetOrigin || !activeVerifier) {
+      return { executed: false, reason: 'targetOrigin and ActiveVerificationInterface are required.', checks: [] };
+    }
+    const perm = activeVerifier.canVerify(targetOrigin);
+    if (!perm.permitted) {
+      return { executed: false, reason: perm.reason, checks: [] };
+    }
+
+    const fn = fetchFn || (typeof fetch === 'function' ? fetch : null);
+    if (!fn) {
+      return { executed: false, reason: 'No fetch implementation available.', checks: [] };
+    }
+
+    const checks = [];
+    const getHeader = (res, name) => {
+      if (!res || !res.headers) return '';
+      if (typeof res.headers.get === 'function') return String(res.headers.get(name) || '');
+      const foundKey = Object.keys(res.headers).find(k => k.toLowerCase() === name.toLowerCase());
+      return foundKey ? String(res.headers[foundKey] || '') : '';
+    };
+
+    // 1. Header Baseline QA
+    const r1Rate = activeVerifier.checkRateLimit();
+    if (r1Rate.allowed) {
+      try {
+        const res = await fn(targetOrigin, { method: 'GET' });
+        const missing = [];
+        if (!getHeader(res, 'content-security-policy')) missing.push('Content-Security-Policy');
+        if (!getHeader(res, 'x-content-type-options')) missing.push('X-Content-Type-Options');
+        if (!getHeader(res, 'x-frame-options') && !/frame-ancestors/i.test(getHeader(res, 'content-security-policy'))) {
+          missing.push('X-Frame-Options / frame-ancestors');
+        }
+        checks.push({
+          id: 'HEADER_BASELINE_QA',
+          name: 'Local Security Header Baseline',
+          status: missing.length === 0 ? 'PASS' : 'WARN',
+          detail: missing.length === 0
+            ? 'CSP, XCTO, and framing protection present on local server response.'
+            : `Missing local hardening headers: ${missing.join(', ')}`
+        });
+      } catch (err) {
+        checks.push({ id: 'HEADER_BASELINE_QA', name: 'Local Security Header Baseline', status: 'ERROR', detail: err.message });
+      }
+    }
+
+    // 2. Arbitrary Untrusted Origin CORS Check
+    const r2Rate = activeVerifier.checkRateLimit();
+    if (r2Rate.allowed) {
+      try {
+        const probeOrigin = 'https://untrusted-audit-check.example';
+        const res = await fn(targetOrigin, { method: 'GET', headers: { Origin: probeOrigin } });
+        const acao = getHeader(res, 'access-control-allow-origin').trim().toLowerCase();
+        const acac = getHeader(res, 'access-control-allow-credentials').trim().toLowerCase();
+        const unsafeEcho = (acao === probeOrigin || acao === '*') && acac === 'true';
+        checks.push({
+          id: 'CORS_ECHO_QA',
+          name: 'CORS Untrusted Origin Verification',
+          status: unsafeEcho ? 'WARN' : 'PASS',
+          detail: unsafeEcho
+            ? `Server returned ACAO "${acao}" alongside Allow-Credentials: true for untrusted Origin.`
+            : `Safe CORS isolation (ACAO: ${acao || 'none'}).`
+        });
+      } catch (err) {
+        checks.push({ id: 'CORS_ECHO_QA', name: 'CORS Untrusted Origin Verification', status: 'ERROR', detail: err.message });
+      }
+    }
+
+    // 3. Harmless Alphanumeric Canary Reflection Check (strictly zero attack metacharacters)
+    const r3Rate = activeVerifier.checkRateLimit();
+    if (r3Rate.allowed) {
+      try {
+        const canary = `UNDERWEB_CANARY_${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+        const canaryUrl = new URL(options.canaryPath || '/', targetOrigin);
+        canaryUrl.searchParams.set(options.canaryParam || 'q', canary);
+        const res = await fn(canaryUrl.href, { method: 'GET' });
+        const ct = getHeader(res, 'content-type').toLowerCase();
+        const body = typeof res.text === 'function' ? await res.text() : String(res.body || '');
+        const reflectedInHtml = body.includes(canary) && (!ct || ct.includes('text/html'));
+        checks.push({
+          id: 'CANARY_REFLECTION_QA',
+          name: 'Benign Alphanumeric Canary Reflection QA',
+          status: reflectedInHtml ? 'WARN' : 'PASS',
+          canary,
+          detail: reflectedInHtml
+            ? `Plain canary "${canary}" reflected in text/html response at ${canaryUrl.pathname}; verify output encoding/escaping.`
+            : `Safe response (${ct || 'unknown content-type'}): benign canary not reflected unescaped in HTML.`
+        });
+      } catch (err) {
+        checks.push({ id: 'CANARY_REFLECTION_QA', name: 'Benign Alphanumeric Canary Reflection QA', status: 'ERROR', detail: err.message });
+      }
+    }
+
+    const passed = checks.filter(c => c.status === 'PASS').length;
+    const warnings = checks.filter(c => c.status === 'WARN').length;
+
+    return {
+      executed: true,
+      origin: targetOrigin,
+      summary: { passed, warnings, total: checks.length },
+      checks
+    };
+  }
 }

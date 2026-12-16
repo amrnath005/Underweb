@@ -231,6 +231,25 @@ export class LeakDetector {
       }
     }
 
+    if (typeof session.runtime?.documentHtml === 'string' && session.runtime.documentHtml.length > 0) {
+      inspectionTargets.push({
+        source: 'Rendered Document HTML',
+        url: session.url,
+        content: session.runtime.documentHtml.slice(0, 150000)
+      });
+    }
+
+    const sourceMapContents = Array.isArray(session.runtime?.sourceMapContents) ? session.runtime.sourceMapContents : [];
+    for (const smc of sourceMapContents) {
+      if (smc && typeof smc.code === 'string' && smc.code.length > 0) {
+        inspectionTargets.push({
+          source: `SourceMap Source (${smc.source || 'src'})`,
+          url: smc.mapUrl || session.url,
+          content: smc.code
+        });
+      }
+    }
+
     // -------------------------------------------------------------
     // RULE DEFINITIONS
     // -------------------------------------------------------------

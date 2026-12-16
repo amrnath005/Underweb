@@ -92,7 +92,16 @@ export class GraphqlHarvester {
             if (opMatch) operationName = opMatch[2];
           }
 
-          const fieldMatches = Array.from(queryStr.matchAll(/([a-zA-Z0-9_]+)\s*\{/g)).map(m => m[1]);
+          const firstBraceIdx = queryStr.indexOf('{');
+          const selectionText = firstBraceIdx >= 0 ? queryStr.slice(firstBraceIdx + 1) : '';
+          const cleanedSelection = selectionText
+            .replace(/#[^\n]*/g, '')
+            .replace(/\([^)]*\)/g, ' ')
+            .replace(/@[a-zA-Z0-9_]+/g, ' ');
+          const GQL_KEYWORDS = new Set(['query', 'mutation', 'subscription', 'fragment', 'on', 'true', 'false', 'null']);
+          const fieldMatches = Array.from(cleanedSelection.matchAll(/\b([a-zA-Z_][a-zA-Z0-9_]*)\b/g))
+            .map(m => m[1])
+            .filter(tok => !GQL_KEYWORDS.has(tok));
           const depth = this._measureDepth(queryStr);
           const isIntrospection = /\b(?:__schema|__type)\b/i.test(queryStr);
           if (depth > maxDepthObserved) maxDepthObserved = depth;
@@ -200,5 +209,225 @@ export class GraphqlHarvester {
     }
 
     return findings;
+  }
+
+  /**
+   * Synthesize a best-effort GraphQL SDL schema from observed queries/mutations/subscriptions
+   * and optional captured response bodies (including __schema introspection payloads).
+   * @param {object} [harvestReport={}]
+   * @param {object|null} [sessionSnapshot=null]
+   * @returns {{ sdl: string, typeCount: number, fieldCount: number, rootTypes: object, endpoints: Array<string> }}
+   */
+  static generateSdl(harvestReport = {}, sessionSnapshot = null) {
+    const ops = Array.isArray(harvestReport.operations) ? harvestReport.operations : [];
+    const endpoints = Array.isArray(harvestReport.endpoints) ? harvestReport.endpoints : [];
+
+    // 1. Check if a captured GraphQL response already contains full __schema introspection metadata
+    const allResponses = [
+      ...(Array.isArray(sessionSnapshot?.requests) ? sessionSnapshot.requests.map(r => r?.responseBody) : []),
+      ...(Array.isArray(sessionSnapshot?.runtime?.apis) ? sessionSnapshot.runtime.apis.map(a => a?.response) : [])
+    ].filter(Boolean);
+
+    let introspectedTypes = [];
+    for (const rawBody of allResponses) {
+      if (typeof rawBody !== 'string' || !rawBody.includes('__schema')) continue;
+      try {
+        const parsed = JSON.parse(rawBody);
+        const schemaTypes = parsed?.data?.__schema?.types;
+        if (Array.isArray(schemaTypes) && schemaTypes.length > 0) {
+          introspectedTypes = schemaTypes.filter(t => t && t.name && !String(t.name).startsWith('__'));
+          break;
+        }
+      } catch { /* ignore non-JSON responses */ }
+    }
+
+    const toSafeIdent = (str, fallback = 'AnonymousOp') => {
+      const cleaned = String(str || fallback).replace(/[^A-Za-z0-9_]/g, '_');
+      return /^[A-Za-z_]/.test(cleaned) ? cleaned : `Op_${cleaned}`;
+    };
+
+    const toPascalCase = (str) => {
+      const safe = toSafeIdent(str, 'Item');
+      return safe.charAt(0).toUpperCase() + safe.slice(1);
+    };
+
+    const inferVarType = (varName = '') => {
+      const lower = String(varName).toLowerCase();
+      if (lower === 'id' || lower.endsWith('id') || lower.endsWith('_id')) return 'ID';
+      if (lower.includes('count') || lower.includes('limit') || lower.includes('offset') || lower.includes('page') || lower.includes('size')) return 'Int';
+      if (lower.startsWith('is') || lower.startsWith('has') || lower.includes('enabled') || lower.includes('active')) return 'Boolean';
+      return 'String';
+    };
+
+    if (ops.length === 0 && introspectedTypes.length === 0) {
+      return {
+        sdl: '# Underweb Reconstructed GraphQL SDL\n# No GraphQL operations captured in this session yet.\n',
+        typeCount: 0,
+        fieldCount: 0,
+        rootTypes: { Query: 0, Mutation: 0, Subscription: 0 },
+        endpoints
+      };
+    }
+
+    const lines = [
+      '# Underweb Reconstructed GraphQL SDL (Passive Inference)',
+      `# Endpoints: ${endpoints.length > 0 ? endpoints.join(', ') : 'Inferred from runtime traffic'}`,
+      `# Observed Operations: ${ops.length}`,
+      '',
+      'scalar JSON',
+      ''
+    ];
+
+    const rootGroups = {
+      QUERY: new Map(),
+      MUTATION: new Map(),
+      SUBSCRIPTION: new Map()
+    };
+    const customTypes = new Map();
+
+    // Seed any captured introspection types directly
+    const formatIntrospectionTypeRef = (typeObj) => {
+      if (!typeObj) return 'JSON';
+      if (typeObj.kind === 'NON_NULL') return `${formatIntrospectionTypeRef(typeObj.ofType)}!`;
+      if (typeObj.kind === 'LIST') return `[${formatIntrospectionTypeRef(typeObj.ofType)}]`;
+      return toSafeIdent(typeObj.name || 'JSON', 'JSON');
+    };
+
+    for (const t of introspectedTypes) {
+      if (t.kind === 'OBJECT' && Array.isArray(t.fields) && t.fields.length > 0) {
+        const fieldMap = customTypes.get(t.name) || new Map();
+        for (const f of t.fields) {
+          if (f && f.name) {
+            fieldMap.set(toSafeIdent(f.name), formatIntrospectionTypeRef(f.type));
+          }
+        }
+        customTypes.set(toSafeIdent(t.name), fieldMap);
+      }
+    }
+
+    // Reconstruct operations + inferred return types from harvested queries/mutations/subscriptions
+    for (const op of ops) {
+      const rootKey = rootGroups[op.type] ? op.type : 'QUERY';
+      const opName = toSafeIdent(op.name || 'AnonymousOperation');
+      const vars = Array.isArray(op.variables) ? op.variables.filter(Boolean) : [];
+      const fields = Array.isArray(op.fields) ? op.fields.filter(f => f && f !== '__typename') : [];
+
+      const argsSig = vars.length > 0
+        ? `(${vars.map(v => `${toSafeIdent(v)}: ${inferVarType(v)}`).join(', ')})`
+        : '';
+
+      let returnType = 'JSON';
+      if (fields.length > 0) {
+        returnType = `${toPascalCase(opName)}Result`;
+        const typeFields = customTypes.get(returnType) || new Map();
+        for (const f of fields) {
+          const cleanField = toSafeIdent(f);
+          typeFields.set(cleanField, cleanField.toLowerCase().endsWith('id') || cleanField === 'id' ? 'ID' : 'JSON');
+        }
+        customTypes.set(returnType, typeFields);
+      }
+
+      const existing = rootGroups[rootKey].get(opName);
+      if (!existing || vars.length > (existing.varCount || 0) || fields.length > (existing.fieldCount || 0)) {
+        rootGroups[rootKey].set(opName, {
+          line: `  ${opName}${argsSig}: ${returnType}`,
+          varCount: vars.length,
+          fieldCount: fields.length
+        });
+      }
+    }
+
+    const rootLabels = [
+      { key: 'QUERY', label: 'Query' },
+      { key: 'MUTATION', label: 'Mutation' },
+      { key: 'SUBSCRIPTION', label: 'Subscription' }
+    ];
+
+    let totalFields = 0;
+    let totalTypes = 0;
+
+    for (const { key, label } of rootLabels) {
+      if (customTypes.has(label)) continue; // Avoid duplicating introspected root types
+      const entries = Array.from(rootGroups[key].values());
+      if (entries.length === 0) continue;
+      totalTypes++;
+      totalFields += entries.length;
+      lines.push(`type ${label} {`);
+      entries.forEach(e => lines.push(e.line));
+      lines.push('}', '');
+    }
+
+    for (const [typeName, fieldMap] of customTypes.entries()) {
+      if (fieldMap.size === 0) continue;
+      totalTypes++;
+      totalFields += fieldMap.size;
+      lines.push(`type ${typeName} {`);
+      for (const [fName, fType] of fieldMap.entries()) {
+        lines.push(`  ${fName}: ${fType}`);
+      }
+      lines.push('}', '');
+    }
+
+    return {
+      sdl: lines.join('\n').trim() + '\n',
+      typeCount: totalTypes,
+      fieldCount: totalFields,
+      rootTypes: {
+        Query: rootGroups.QUERY.size,
+        Mutation: rootGroups.MUTATION.size,
+        Subscription: rootGroups.SUBSCRIPTION.size
+      },
+      endpoints
+    };
+  }
+
+  /**
+   * Compare two sets of captured GraphQL operations across sessions to highlight schema drift.
+   * @param {Array<object>} currentOps
+   * @param {Array<object>} baselineOps
+   * @returns {{ addedOperations: Array<string>, removedOperations: Array<string>, expandedFields: Array<object>, hasDrift: boolean }}
+   */
+  static compareSchemas(currentOps = [], baselineOps = []) {
+    const toMap = (list) => {
+      const m = new Map();
+      (Array.isArray(list) ? list : []).forEach(op => {
+        if (!op || !op.name) return;
+        const sig = `${(op.type || 'QUERY').toUpperCase()}:${op.name}`;
+        const prev = m.get(sig) || new Set();
+        (op.fields || []).forEach(f => prev.add(f));
+        m.set(sig, prev);
+      });
+      return m;
+    };
+
+    const curMap = toMap(currentOps);
+    const baseMap = toMap(baselineOps);
+
+    const addedOperations = [];
+    const removedOperations = [];
+    const expandedFields = [];
+
+    for (const [sig, curFields] of curMap.entries()) {
+      if (!baseMap.has(sig)) {
+        addedOperations.push(sig);
+      } else {
+        const baseFields = baseMap.get(sig);
+        const newFields = Array.from(curFields).filter(f => !baseFields.has(f));
+        if (newFields.length > 0) {
+          expandedFields.push({ operation: sig, newFields });
+        }
+      }
+    }
+
+    for (const sig of baseMap.keys()) {
+      if (!curMap.has(sig)) removedOperations.push(sig);
+    }
+
+    return {
+      addedOperations,
+      removedOperations,
+      expandedFields,
+      hasDrift: addedOperations.length > 0 || removedOperations.length > 0 || expandedFields.length > 0
+    };
   }
 }

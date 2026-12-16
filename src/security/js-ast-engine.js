@@ -863,7 +863,12 @@ export class JsAstEngine {
 
       if (t.value === '(') {
         next();
-        const inner = parseExpression();
+        let inner = parseExpression();
+        while (isVal(',')) {
+          next();
+          const seqNext = parseAssignmentExpression();
+          if (seqNext) inner = seqNext;
+        }
         if (isVal(')')) next();
         return inner;
       }
@@ -936,10 +941,25 @@ export class JsAstEngine {
    * @param {string} [sourceUrl='inline-script']
    * @returns {object} { taintFlows, astRuleHits, lineCount }
    */
-  static analyze(code = '', sourceUrl = 'inline-script') {
+  static analyze(code = '', sourceUrl = 'inline-script', crossChunkContext = {}) {
     if (!code || typeof code !== 'string') {
       return { taintFlows: [], astRuleHits: [], lineCount: 0 };
     }
+
+    const exportedSanitizers = crossChunkContext?.exportedSanitizers instanceof Set
+      ? crossChunkContext.exportedSanitizers
+      : new Set();
+    const exportedDangerSinks = crossChunkContext?.exportedDangerSinks instanceof Map
+      ? crossChunkContext.exportedDangerSinks
+      : new Map();
+    const exportedTaintedSources = crossChunkContext?.exportedTaintedSources instanceof Map
+      ? crossChunkContext.exportedTaintedSources
+      : new Map();
+
+    const getBaseSymbol = (calleeName = '') => {
+      const parts = String(calleeName).split('.');
+      return parts[parts.length - 1] || calleeName;
+    };
 
     const ast = this.parse(code);
     const lines = code.split('\n');
@@ -1058,7 +1078,19 @@ export class JsAstEngine {
           }
         }
 
-        // Known Sanitizers
+        // Known Sanitizers (local or cross-chunk exported)
+        const baseCallee = getBaseSymbol(calleeName);
+        if (exportedSanitizers.has(baseCallee)) {
+          const inner = expr.arguments[0] ? classifyExprTaint(expr.arguments[0], env) : null;
+          if (inner) {
+            return {
+              ...inner,
+              urlGuarded: true,
+              sanitizedBy: [...inner.sanitizedBy, `crossChunk:${baseCallee}`],
+              hops: [...inner.hops, `${calleeName}(...)`]
+            };
+          }
+        }
         for (const sanRe of SANITIZER_CALLS) {
           if (sanRe.test(calleeName)) {
             const inner = expr.arguments[0] ? classifyExprTaint(expr.arguments[0], env) : null;
@@ -1071,6 +1103,21 @@ export class JsAstEngine {
             }
             return null;
           }
+        }
+
+        // Cross-chunk exported taint readers (e.g. readQuery('next'))
+        if (exportedTaintedSources.has(baseCallee)) {
+          const info = exportedTaintedSources.get(baseCallee);
+          return {
+            source: `crossChunk:${baseCallee}`,
+            sourceCategory: info.sourceKind || 'URL_QUERY',
+            sourceLine: expr.line,
+            sourceCol: expr.col,
+            hops: [`${calleeName}(...)`],
+            sanitizedBy: [],
+            urlGuarded: false,
+            prototypeGuarded: false
+          };
         }
 
         // URL encoders
@@ -1422,6 +1469,19 @@ export class JsAstEngine {
                    expr.arguments[1]) {
           const t = classifyExprTaint(expr.arguments[1], env);
           if (t) recordSinkFlow('element.setAttribute', 'HTML_ATTRIBUTE', expr, t);
+        } else {
+          // Cross-chunk exported dangerous helper sinks (e.g. (0, utils.mountHtml)(el, taintedInput))
+          const baseCallee = getBaseSymbol(calleeChain);
+          if (exportedDangerSinks.has(baseCallee)) {
+            const sinkInfo = exportedDangerSinks.get(baseCallee);
+            for (const arg of (expr.arguments || [])) {
+              const t = classifyExprTaint(arg, env);
+              if (t) {
+                recordSinkFlow(`crossChunk:${baseCallee}`, sinkInfo.sinkType || 'HTML_BODY', expr, t);
+                break;
+              }
+            }
+          }
         }
         return;
       }
@@ -1446,6 +1506,14 @@ export class JsAstEngine {
         walkExpr(expr.argument, env);
       } else if (expr.type === 'ObjectExpression') {
         for (const p of expr.properties || []) {
+          // React dangerouslySetInnerHTML: { __html: taintedExpr }
+          if (p.key === 'dangerouslySetInnerHTML' && p.value?.type === 'ObjectExpression') {
+            const htmlProp = (p.value.properties || []).find(sub => sub.key === '__html');
+            if (htmlProp && htmlProp.value) {
+              const t = classifyExprTaint(htmlProp.value, env);
+              if (t) recordSinkFlow('dangerouslySetInnerHTML', 'HTML_BODY', htmlProp, t);
+            }
+          }
           // Semgrep AST rule: hardcoded secret/private-key literal in AST ObjectProperty
           if (/^(?:jwtSecret|privateKey|apiSecret|clientSecret|serviceRoleKey|adminPassword)$/i.test(p.key || '') &&
               p.value?.type === 'Literal' && p.value.rawType === 'String' && String(p.value.value || '').length >= 12) {

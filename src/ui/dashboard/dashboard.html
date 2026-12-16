@@ -674,19 +674,33 @@
                   Vulnerability triage with CVSS ratings, presigned cloud exposures, parameter sinks, and 1-click Markdown disclosure reports.
                 </p>
               </div>
-              <div style="display:flex; gap:8px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <button id="btnExportHarArchive" class="btn btn-primary btn-sm" title="Download standard HAR 1.2 archive (redacted auth headers) for Burp Suite / Caido import">Export HAR 1.2</button>
                 <button id="btnGenerateAllHackerOne" class="btn btn-outline btn-sm">HackerOne Dossier</button>
                 <button id="btnGenerateAllBugcrowd" class="btn btn-outline btn-sm">Bugcrowd Dossier</button>
                 <button id="btnGenerateAllIntigriti" class="btn btn-outline btn-sm">Intigriti Dossier</button>
               </div>
             </div>
+            <div style="padding:10px 14px; border-top:1px solid var(--border); display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--bg-muted);">
+              <span style="font-size:11px; font-weight:700;">Program Scope:</span>
+              <input id="bountyScopeRulesInput" type="text" placeholder="e.g. *.target.com, -staging.target.com, !/logout" style="flex:1; min-width:220px; font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border); background:var(--bg-base); color:var(--text-primary);">
+              <button id="btnApplyScopeRules" class="btn btn-sm btn-outline" style="font-size:11px;">Apply Scope</button>
+              <span id="bountyScopeBadge" class="badge badge-neutral" style="font-size:10.5px;">Default Apex Scope</span>
+            </div>
           </div>
 
-          <!-- SUB-PANEL 1: Findings Triage with CVSS ratings -->
+          <!-- SUB-PANEL 1: Findings Triage with CVSS ratings & Signal-First Filter -->
           <div class="card" style="margin-bottom: 16px;">
-            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
-              <span class="card-title">Vulnerability Triage & CVSS Ratings</span>
-              <span id="bountyFindingCountBadge" class="badge badge-rose">0 Findings</span>
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <span class="card-title">Vulnerability Triage &amp; CVSS Ratings</span>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <select id="bountyTriageModeSelect" class="select-filter" style="font-size:11px; padding:3px 8px;">
+                  <option value="SIGNAL_FIRST">Signal-First (Hide OOS Noise)</option>
+                  <option value="LEADS_ONLY">High-Signal Bounty Leads Only</option>
+                  <option value="ALL">All Findings (Include Hardening)</option>
+                </select>
+                <span id="bountyFindingCountBadge" class="badge badge-rose">0 Findings</span>
+              </div>
             </div>
             <div id="bountyTriageList" class="privacy-list" style="max-height: 380px; overflow-y: auto;">
               <p class="text-muted" style="padding: 12px; font-size: 12px;">Zero exploitable security leaks or exposed vulnerabilities observed yet.</p>
@@ -957,6 +971,25 @@
                   <tr><td colspan="5" style="padding:12px; text-align:center; color:var(--text-secondary);">No GraphQL operations observed yet.</td></tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div>
+                <span class="card-title">Synthesized GraphQL SDL (.graphql)</span>
+                <p style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">
+                  Passively reconstructed schema types, operation signatures, and variables ready for GraphQL Voyager / Inspector import.
+                </p>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="graphqlSdlStatsBadge" class="badge badge-neutral">0 Types</span>
+                <button id="btnCopyGraphqlSdl" class="btn-secondary" style="font-size:11px; padding:5px 10px;">Copy SDL</button>
+                <button id="btnDownloadGraphqlSdl" class="btn-primary" style="font-size:11px; padding:5px 10px;">Download .graphql</button>
+              </div>
+            </div>
+            <div class="card-body" style="padding: 12px;">
+              <pre id="graphqlSdlPreview" style="margin:0; padding:12px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border); font-family:var(--font-mono); font-size:11px; line-height:1.5; max-height:320px; overflow:auto; white-space:pre-wrap; word-break:break-word;"># No GraphQL operations captured in this session yet.</pre>
             </div>
           </div>
         </section>
@@ -1274,6 +1307,7 @@
                  <button id="btnRunSnapshotIdorDiff" class="btn btn-sm btn-outline" style="font-size:11px; padding:3px 10px;">Compare Passively</button>
                </div>
 
+               <div id="idorAutoRoleSummary" style="margin-top:10px; font-size:11.5px; color:var(--text-secondary);"></div>
                <div id="idorLiveDiffResult" style="margin-top:10px; font-size:12px;"></div>
              </div>
            </div>
@@ -1355,6 +1389,10 @@
               <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
                 <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">AST Taint Flows</span>
                 <div id="jsAstStatTaintFlows" style="font-size:20px; font-weight:700; color:#8b5cf6; margin-top:4px;">0</div>
+              </div>
+              <div style="background:var(--bg-muted); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 14px;">
+                <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:600;">Cross-Chunk Linked</span>
+                <div id="jsAstStatCrossChunk" style="font-size:20px; font-weight:700; color:#10b981; margin-top:4px;">0</div>
               </div>
             </div>
           </div>
@@ -1639,6 +1677,7 @@
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--border);">
                 <input id="localLabAuthToken" type="text" placeholder="Authorization Token (localhost lab only)" style="font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary); min-width:220px;">
                 <button id="btnRunLocalLabChecks" class="btn btn-sm btn-primary" style="font-size:11px;">Run Authorized Localhost Lab Check</button>
+                <button id="btnRunLocalDevQa" class="btn btn-sm btn-outline" style="font-size:11px;">Run Pre-Prod Dev QA (localhost)</button>
                 <div id="localLabActiveResults" style="font-size:11px; color:var(--text-secondary); width:100%;"></div>
               </div>
             </div>

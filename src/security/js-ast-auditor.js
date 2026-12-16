@@ -6,6 +6,8 @@
 import { FindingModel, FINDING_CATEGORIES, SEVERITY_LEVELS, VERIFICATION_STATUS, CONFIDENCE_LEVELS } from './finding-model.js';
 import { JsLexerDeobfuscator } from './js-lexer-deobfuscator.js';
 import { JsAstEngine } from './js-ast-engine.js';
+import { CrossChunkLinker } from './cross-chunk-linker.js';
+import { BundleStreamScanner } from './bundle-stream-scanner.js';
 
 const OBFUSCATION_PATTERNS = [
   { name: 'Base64 Eval Chain', regex: /\beval\s*\(\s*(?:atob|decodeURIComponent|unescape)\s*\(/gi, severity: SEVERITY_LEVELS.HIGH },
@@ -45,6 +47,14 @@ export class JsAstAuditor {
       });
     }
 
+    if (Array.isArray(runtime.sourceMapContents)) {
+      runtime.sourceMapContents.forEach((item) => {
+        if (item && typeof item.code === 'string' && item.code.length > 0) {
+          scriptsContent.push({ source: `sourcemap:${item.source || 'src'}`, code: item.code });
+        }
+      });
+    }
+
     if (Array.isArray(sessionSnapshot.requests)) {
       for (const req of sessionSnapshot.requests) {
         if (req && typeof req.responseBody === 'string' && /\.(js|mjs)(\?|$)/i.test(req.url || '')) {
@@ -55,20 +65,27 @@ export class JsAstAuditor {
 
     const obfuscationHits = [];
     const hiddenRoutesSet = new Set();
+    const lazyChunksSet = new Set();
     const featureFlags = [];
     const decodedStrings = [];
     const taintFlows = [];
     const astRuleHits = [];
     const seenFlags = new Set();
 
-    // Include compact extracted routes from full-length BundleStreamScanner passes
+    // Include compact extracted routes & lazy import() chunks from full-length BundleStreamScanner passes
     if (Array.isArray(runtime.bundleArtifacts)) {
       for (const art of runtime.bundleArtifacts) {
         if (art && Array.isArray(art.routes)) {
           art.routes.forEach(r => { if (typeof r === 'string') hiddenRoutesSet.add(r); });
         }
+        if (art && Array.isArray(art.lazyChunks)) {
+          art.lazyChunks.forEach(c => { if (typeof c === 'string') lazyChunksSet.add(c); });
+        }
       }
     }
+
+    // Build cross-chunk export symbol index across all loaded bundles & source maps
+    const crossChunkIndex = CrossChunkLinker.buildIndex(scriptsContent);
 
     for (const item of scriptsContent) {
       const { source, code } = item;
@@ -77,14 +94,18 @@ export class JsAstAuditor {
       deob.decodedStrings.forEach(d => decodedStrings.push({ ...d, source }));
       deob.foldedLiterals.forEach(val => decodedStrings.push({ kind: 'CONCAT_FOLDED', value: val, source }));
 
-      // 0. Semgrep-style Structural AST Parsing & Taint Analysis
-      const astRes = JsAstEngine.analyze(effectiveCode, source);
+      // 0. Semgrep-style Structural AST Parsing & Cross-Chunk Taint Analysis
+      const astRes = JsAstEngine.analyze(effectiveCode, source, crossChunkIndex);
       if (astRes.taintFlows && astRes.taintFlows.length > 0) {
         taintFlows.push(...astRes.taintFlows);
       }
       if (astRes.astRuleHits && astRes.astRuleHits.length > 0) {
         astRuleHits.push(...astRes.astRuleHits);
       }
+
+      // Capture dynamic import() lazy chunk declarations from inline/cached scripts too
+      const scanRes = BundleStreamScanner.scanChunk(source, code);
+      (scanRes.lazyChunks || []).forEach(c => lazyChunksSet.add(c));
 
       // 1. Obfuscation & Dynamic Code Execution
       for (const pat of OBFUSCATION_PATTERNS) {
@@ -192,22 +213,28 @@ export class JsAstAuditor {
       }));
     }
 
+    const lazyChunks = Array.from(lazyChunksSet).slice(0, 40);
+
     return {
       obfuscationHits,
       hiddenRoutes,
+      lazyChunks,
       featureFlags,
       decodedStrings: decodedStrings.slice(0, 60),
       taintFlows: taintFlows.slice(0, 60),
       astRuleHits: astRuleHits.slice(0, 60),
+      crossChunkSummary: crossChunkIndex.summary,
       findings,
       stats: {
         scriptsAudited: scriptsContent.length,
         obfuscationCount: obfuscationHits.length,
         hiddenRoutesCount: hiddenRoutes.length,
+        lazyChunksCount: lazyChunks.length,
         featureFlagsCount: featureFlags.length,
         decodedStringsCount: decodedStrings.length,
         taintFlowsCount: taintFlows.length,
-        astRuleHitsCount: astRuleHits.length
+        astRuleHitsCount: astRuleHits.length,
+        crossChunkLinkedCount: (crossChunkIndex.summary?.linkedSymbols || []).length
       }
     };
   }

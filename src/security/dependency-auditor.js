@@ -237,20 +237,75 @@ export const DEPENDENCY_ADVISORIES = [
         fixedIn: '15.2.3'
       }
     ]
+  },
+  {
+    name: 'Chart.js',
+    id: 'chartjs',
+    aliases: ['chart.js', 'chartjs', 'chart.min.js'],
+    advisories: [
+      {
+        cve: 'CVE-2020-7746',
+        summary: 'Prototype pollution via options parameter during deep object merging',
+        severity: 'HIGH',
+        minVersion: '0.1.0',
+        maxVersion: '2.9.3',
+        fixedIn: '2.9.4'
+      }
+    ]
+  },
+  {
+    name: 'Quill',
+    id: 'quill',
+    aliases: ['quill', 'quill.js', 'quill.min.js'],
+    advisories: [
+      {
+        cve: 'CVE-2025-15056',
+        summary: 'Stored/DOM XSS via HTML export feature mishandling crafted attributes',
+        severity: 'HIGH',
+        minVersion: '0.1.0',
+        maxVersion: '2.0.3',
+        fixedIn: '2.0.4'
+      }
+    ]
+  },
+  {
+    name: 'Swiper',
+    id: 'swiper',
+    aliases: ['swiper', 'swiper.js', 'swiper-bundle'],
+    advisories: [
+      {
+        cve: 'CVE-2026-27212',
+        summary: 'Prototype pollution via extendDefaults helper on untrusted slider configs',
+        severity: 'HIGH',
+        minVersion: '6.5.1',
+        maxVersion: '12.1.1',
+        fixedIn: '12.1.2'
+      }
+    ]
   }
 ];
 
 export class DependencyAuditor {
   /**
-   * Extract library versions from license headers and bundle banners in fetched JS scripts.
+   * Extract library versions from license headers, bundle banners, and external script CDN URLs.
    * Allows detecting CVEs inside minified/chunked Webpack/Vite bundles that strip URL versions.
    * @param {Array<object>} fetchedScripts - Array of { source, code }
+   * @param {Array<string>} [scriptUrls=[]] - Optional script URLs loaded on the page
    * @returns {Array<object>} Synthetic tech descriptors { id, name, version, source }
    */
-  static extractVersionsFromScripts(fetchedScripts = []) {
-    if (!Array.isArray(fetchedScripts)) return [];
+  static extractVersionsFromScripts(fetchedScripts = [], scriptUrls = []) {
+    const scripts = Array.isArray(fetchedScripts) ? fetchedScripts : [];
+    const urls = Array.isArray(scriptUrls) ? scriptUrls : [];
     const extracted = [];
     const seen = new Set();
+    const recordVersion = (id, name, version, source) => {
+      if (!version) return;
+      const key = `${id}:${version}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        extracted.push({ id, name, version, source: source || 'Production JS Bundle' });
+      }
+    };
 
     const bannerRules = [
       { id: 'jquery', name: 'jQuery', regex: /jQuery\s+(?:JavaScript\s+Library\s+)?v?(\d+\.\d+\.\d+)/i },
@@ -261,30 +316,54 @@ export class DependencyAuditor {
       { id: 'dompurify', name: 'DOMPurify', regex: /DOMPurify\s+v?(\d+\.\d+\.\d+)/i },
       { id: 'axios', name: 'Axios', regex: /axios\s+v?(\d+\.\d+\.\d+)/i },
       { id: 'handlebars', name: 'Handlebars', regex: /handlebars\s+v?(\d+\.\d+\.\d+)/i },
-      { id: 'marked', name: 'Marked', regex: /marked\s+v?(\d+\.\d+\.\d+)/i }
+      { id: 'marked', name: 'Marked', regex: /marked\s+v?(\d+\.\d+\.\d+)/i },
+      { id: 'nextjs', name: 'Next.js', regex: /\bNext\.js\s+v?(\d+\.\d+\.\d+)/i },
+      { id: 'chartjs', name: 'Chart.js', regex: /\bChart\.js\s+v?(\d+\.\d+\.\d+)/i },
+      { id: 'quill', name: 'Quill', regex: /\bQuill(?:\s+Editor)?\s+v?(\d+\.\d+\.\d+)/i },
+      { id: 'swiper', name: 'Swiper', regex: /\bSwiper\s+v?(\d+\.\d+\.\d+)/i }
     ];
 
-    for (const item of fetchedScripts) {
-      if (!item || typeof item.code !== 'string') continue;
+    const urlRules = [
+      { id: 'jquery', name: 'jQuery', regex: /jquery[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'lodash', name: 'Lodash', regex: /lodash(?:\.js)?[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'bootstrap', name: 'Bootstrap', regex: /bootstrap[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'dompurify', name: 'DOMPurify', regex: /dompurify[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'axios', name: 'Axios', regex: /axios[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'handlebars', name: 'Handlebars', regex: /handlebars[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'marked', name: 'Marked', regex: /marked[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'chartjs', name: 'Chart.js', regex: /(?:chart\.?js|chartjs)[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'quill', name: 'Quill', regex: /\bquill[/@-]v?(\d+\.\d+\.\d+)/i },
+      { id: 'swiper', name: 'Swiper', regex: /\bswiper[/@-]v?(\d+\.\d+\.\d+)/i }
+    ];
+
+    const collectedUrls = new Set(urls.filter(Boolean));
+
+    for (const item of scripts) {
+      if (!item) continue;
+      if (item.source && String(item.source).startsWith('http')) collectedUrls.add(item.source);
+      if (item.url && String(item.url).startsWith('http')) collectedUrls.add(item.url);
+      if (typeof item.code !== 'string') continue;
+
       // Check header and footer banners plus small library slices
       const sample = item.code.slice(0, 6000) + '\n' + item.code.slice(-2000);
       for (const rule of bannerRules) {
         const m = sample.match(rule.regex);
         const ver = m ? (m[1] || m[2] || m[3]) : null;
         if (ver) {
-          const key = `${rule.id}:${ver}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            extracted.push({
-              id: rule.id,
-              name: rule.name,
-              version: ver,
-              source: item.source || 'Production JS Bundle'
-            });
-          }
+          recordVersion(rule.id, rule.name, ver, item.source || 'Production JS Bundle');
         }
       }
     }
+
+    for (const rawUrl of collectedUrls) {
+      for (const rule of urlRules) {
+        const m = String(rawUrl).match(rule.regex);
+        if (m && m[1]) {
+          recordVersion(rule.id, rule.name, m[1], rawUrl);
+        }
+      }
+    }
+
     return extracted;
   }
 

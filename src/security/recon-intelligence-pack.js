@@ -5,6 +5,8 @@
 // 3. Awesome Hacking / Secret Knowledge contextual Finding Field Guide
 // 4. HackingTool-style read-only CLI Handoff Generator (urls.txt, nuclei, semgrep)
 
+import { ScopeManager } from './scope-manager.js';
+
 export const PASSIVE_SECLIST_BUCKETS = [
   {
     bucket: 'ENV_VCS_SECRETS',
@@ -324,27 +326,31 @@ export class ReconIntelligencePack {
    * @param {object} securityReport
    * @returns {object}
    */
-  static generateCliHandoff(sessionSnapshot = {}, securityReport = {}) {
+  static generateCliHandoff(sessionSnapshot = {}, securityReport = {}, rawScopeRules = '') {
     const primaryDomain = sessionSnapshot.primaryDomain || 'target.local';
     const targetUrl = securityReport.mainUrl || sessionSnapshot.url || `https://${primaryDomain}`;
     const apex = sessionSnapshot.primaryApex || primaryDomain;
+    const scopeRules = ScopeManager.parseRules(rawScopeRules || '');
 
     const urlSet = new Set();
-    if (targetUrl && targetUrl.startsWith('http')) urlSet.add(targetUrl);
+    const tryAddScopedUrl = (raw) => {
+      if (!raw || !raw.startsWith('http')) return;
+      try {
+        const u = new URL(raw);
+        if (ScopeManager.evaluateUrl(u.href, scopeRules, apex).inScope) {
+          urlSet.add(u.origin + u.pathname);
+        }
+      } catch {}
+    };
+
+    tryAddScopedUrl(targetUrl);
 
     (sessionSnapshot.requests || []).forEach(r => {
-      if (r && r.url && r.url.startsWith('http')) {
-        try {
-          const u = new URL(r.url);
-          if (!apex || u.hostname === primaryDomain || u.hostname.endsWith(`.${apex}`)) {
-            urlSet.add(u.origin + u.pathname);
-          }
-        } catch {}
-      }
+      if (r && r.url) tryAddScopedUrl(r.url);
     });
 
     (securityReport.endpoints || []).forEach(ep => {
-      if (ep && ep.url && ep.url.startsWith('http')) urlSet.add(ep.url);
+      if (ep && ep.url) tryAddScopedUrl(ep.url);
     });
 
     const routeSet = new Set();

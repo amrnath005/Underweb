@@ -173,7 +173,11 @@ const requiredUI = [
   'src/ui/dashboard/dashboard.html',
   'src/ui/dashboard/dashboard.css',
   'src/ui/dashboard/dashboard.js',
-  'src/ui/styles/theme.css'
+  'src/ui/styles/theme.css',
+  'src/ui/devtools/devtools.html',
+  'src/ui/devtools/devtools.js',
+  'src/ui/devtools/devtools-panel.html',
+  'src/ui/devtools/devtools-panel.js'
 ];
 
 for (const reqFile of requiredUI) {

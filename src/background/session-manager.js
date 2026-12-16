@@ -168,6 +168,12 @@ export class TabSession {
     }
     if (reqData.duration) req.duration = reqData.duration;
     if (reqData.category) req.category = reqData.category;
+    if (typeof reqData.postData === 'string' && reqData.postData.length > 0) {
+      req.postData = reqData.postData.slice(0, 16384);
+    }
+    if (typeof reqData.responseBody === 'string' && reqData.responseBody.length > 0) {
+      req.responseBody = reqData.responseBody.slice(0, 131072);
+    }
 
     return req;
   }
@@ -219,6 +225,13 @@ export class TabSession {
             code: String(s?.code || '').slice(0, 24000)
           }))
         : [],
+      sourceMapContents: Array.isArray(rt.sourceMapContents)
+        ? rt.sourceMapContents.slice(0, 4).map(s => ({
+            source: s?.source || '',
+            code: String(s?.code || '').slice(0, 12000)
+          }))
+        : [],
+      documentHtml: typeof rt.documentHtml === 'string' ? rt.documentHtml.slice(0, 16000) : '',
       apis: Array.isArray(rt.apis)
         ? rt.apis.slice(-30).map(a => ({
             ...a,
@@ -229,7 +242,11 @@ export class TabSession {
     };
     return {
       ...snap,
-      requests: (snap.requests || []).slice(-120),
+      requests: (snap.requests || []).slice(-120).map(r => ({
+        ...r,
+        postData: typeof r?.postData === 'string' ? r.postData.slice(0, 2048) : r?.postData,
+        responseBody: typeof r?.responseBody === 'string' ? r.responseBody.slice(0, 4096) : r?.responseBody
+      })),
       runtime: compactRuntime
     };
   }

@@ -61,6 +61,9 @@ import { SeniorChainReasoner } from './senior-chain-reasoner.js';
 import { TemplateEngine } from './template-engine.js';
 import { ReconIntelligencePack } from './recon-intelligence-pack.js';
 import { LocalLabMode } from './local-lab-mode.js';
+import { CrossChunkLinker } from './cross-chunk-linker.js';
+import { BountyTriageFilter } from './bounty-triage-filter.js';
+import { ScopeManager } from './scope-manager.js';
 import { RemediationBlueprint } from './remediation-blueprint.js';
 import { FindingModel } from './finding-model.js';
 
@@ -85,6 +88,7 @@ export class SecurityAnalyzer {
     rawCookies = Array.isArray(rawCookies) ? rawCookies : [];
     const customTemplates = options && Array.isArray(options.customTemplates) ? options.customTemplates : [];
     const customSecListWords = options && Array.isArray(options.customSecListWords) ? options.customSecListWords : [];
+    const rawScopeRules = options && typeof options.scopeRules === 'string' ? options.scopeRules : '';
 
     const {
       url = '',
@@ -461,7 +465,13 @@ export class SecurityAnalyzer {
       detectedTechs = FingerprintEngine.detect(sessionSnapshot, rawCookies);
     } catch {}
 
-    const bundleTechs = DependencyAuditor.extractVersionsFromScripts(runtime.fetchedScripts || []);
+    const observedScriptUrls = Array.from(new Set([
+      ...(Array.isArray(runtime.scripts) ? runtime.scripts.map(s => (typeof s === 'string' ? s : s?.src)) : []),
+      ...(Array.isArray(requests)
+        ? requests.filter(r => r && (r.type === 'script' || /\.m?js(\?|$)/i.test(r.url || ''))).map(r => r.url)
+        : [])
+    ].filter(Boolean)));
+    const bundleTechs = DependencyAuditor.extractVersionsFromScripts(runtime.fetchedScripts || [], observedScriptUrls);
     const mergedTechsForDeps = [...detectedTechs, ...bundleTechs];
     const dependencyFindings = DependencyAuditor.audit(mergedTechsForDeps);
     let dependencyDeductions = 0;
@@ -529,11 +539,13 @@ export class SecurityAnalyzer {
     const discoveredScriptBodies = [
       ...(Array.isArray(sessionSnapshot.scriptContents) ? sessionSnapshot.scriptContents : []),
       ...(Array.isArray(runtime.inlineScripts) ? runtime.inlineScripts.map((c, i) => ({ url: `${mainUrl}#inline-${i + 1}`, content: c })) : []),
-      ...(Array.isArray(runtime.fetchedScripts) ? runtime.fetchedScripts.map(fs => ({ url: fs.source || mainUrl, content: fs.code })) : [])
+      ...(Array.isArray(runtime.fetchedScripts) ? runtime.fetchedScripts.map(fs => ({ url: fs.source || mainUrl, content: fs.code })) : []),
+      ...(Array.isArray(runtime.sourceMapContents) ? runtime.sourceMapContents.map(sm => ({ url: `sourcemap:${sm.source || mainUrl}`, content: sm.code })) : [])
     ];
+    const crossChunkDomIdx = CrossChunkLinker.buildIndex(discoveredScriptBodies.map(d => ({ source: d.url, code: d.content })));
     discoveredScriptBodies.forEach(sc => {
       if (sc && sc.content) {
-        const res = DomXssAnalyzer.analyzeScript(sc.content, sc.url || mainUrl);
+        const res = DomXssAnalyzer.analyzeScript(sc.content, sc.url || mainUrl, crossChunkDomIdx);
         xssFlows.push(...res.flows);
         res.findings.forEach(f => domXssFindings.push(f));
       }
@@ -974,6 +986,7 @@ export class SecurityAnalyzer {
       ...((runtime.apis || []).map(a => ({ ...a, postData: a.postData || a.body })))
     ];
     const graphqlReport = GraphqlHarvester.harvest(graphqlRequests);
+    graphqlReport.sdl = GraphqlHarvester.generateSdl(graphqlReport, sessionSnapshot);
     const graphqlSecFindings = GraphqlHarvester.auditSecurity(graphqlReport, mainUrl);
     if (Array.isArray(graphqlSecFindings)) {
       graphqlReport.securityFindings = graphqlSecFindings;
@@ -1045,6 +1058,9 @@ export class SecurityAnalyzer {
 
     // Standardized finding formatting conforming strictly to the 7-property contract:
     // title, severity, evidence, confidence, explanation, remediation, limitations.
+    const parsedScopeRules = ScopeManager.parseRules(rawScopeRules);
+    const scopeAudit = ScopeManager.evaluateSession(sessionSnapshot, rawScopeRules);
+
     const standardizedFindings = allFindings.map(f => {
       const sev = f.severity || 'LOW';
       const id = f.id || f.header || (f.title ? f.title.replace(/\s+/g, '_').toUpperCase() : 'SECURITY_FINDING');
@@ -1058,8 +1074,9 @@ export class SecurityAnalyzer {
       const findingType = f.findingType || (sev === 'CRITICAL' ? 'CONFIRMED' : 'POTENTIAL');
       const isControlMissing = f.isControlMissing !== undefined ? f.isControlMissing : (f.category === 'HEADERS' || f.category === 'COOKIES');
       const isConfirmedExploit = f.isConfirmedExploit !== undefined ? f.isConfirmedExploit : (f.category === 'LEAKS' || id === 'PLAINTEXT_HTTP');
-
-      return {
+      const targetCheckUrl = f.affectedUrl && String(f.affectedUrl).startsWith('http') ? f.affectedUrl : mainUrl;
+      const scopeVerdict = ScopeManager.evaluateUrl(targetCheckUrl, parsedScopeRules, primaryApex || primaryDomain);
+      const normalizedItem = {
         ...f,
         id,
         title: f.title || id,
@@ -1075,6 +1092,8 @@ export class SecurityAnalyzer {
         findingType,
         isControlMissing,
         isConfirmedExploit,
+        inScope: scopeVerdict.inScope,
+        scopeReason: scopeVerdict.reason,
         scoreDeduction: deduction,
         scoreExplanation: f.scoreExplanation || `Deducted ${deduction} points from security posture score for ${f.title || id}.`,
         resourceScope: f.resourceScope || (f.isMainDocument ? 'MAIN_DOCUMENT' : 'SUBRESOURCE'),
@@ -1085,7 +1104,11 @@ export class SecurityAnalyzer {
         plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, explanation, remediation }),
         fieldGuide: ReconIntelligencePack.lookupFieldGuide({ ...f, id, category: f.category, cwe: f.cwe, affectedUrl: f.affectedUrl || mainUrl })
       };
+      normalizedItem.bountyTriage = BountyTriageFilter.classifyFinding(normalizedItem);
+      return normalizedItem;
     });
+
+    const bountyTriageStats = BountyTriageFilter.filter(standardizedFindings, 'ALL').stats;
 
     const confirmedFindings = standardizedFindings.filter(f => f.findingType === 'CONFIRMED' || f.isConfirmedExploit);
     const potentialFindings = standardizedFindings.filter(f => f.findingType === 'POTENTIAL' || f.isControlMissing);
@@ -1178,6 +1201,8 @@ export class SecurityAnalyzer {
       baasSurface: baasReport,
       templateAudit: templateReport,
       secListIntel,
+      scopeAudit,
+      bountyTriageStats,
       cspViolations: Array.isArray(runtime.cspViolations) ? runtime.cspViolations : [],
       bundleArtifactsCount: Array.isArray(runtime.bundleArtifacts) ? runtime.bundleArtifacts.length : 0,
       endpoints: endpointReport.endpoints,
@@ -1201,7 +1226,7 @@ export class SecurityAnalyzer {
     resultReport.compliance = ComplianceMatrix.evaluate(resultReport);
     resultReport.veteranChains = SeniorChainReasoner.synthesize(resultReport, sessionSnapshot, rawCookies);
     resultReport.sinkDefenseMatrix = ReconIntelligencePack.buildSinkDefenseMatrix(resultReport);
-    resultReport.cliHandoff = ReconIntelligencePack.generateCliHandoff(sessionSnapshot, resultReport);
+    resultReport.cliHandoff = ReconIntelligencePack.generateCliHandoff(sessionSnapshot, resultReport, rawScopeRules);
     resultReport.localLabBenchmark = LocalLabMode.evaluateLabBenchmark(sessionSnapshot, resultReport);
     return resultReport;
   }
@@ -1263,14 +1288,19 @@ export class SecurityAnalyzer {
       domXss: { flows: [], findings: [] },
       postMessage: { findings: [], listeners: [], dispatches: [], iframes: [], stats: { listenersCount: 0, dispatchesCount: 0, wildcardCount: 0, iframesCount: 0 } },
       openApi: { spec: { paths: {} }, yaml: '', stats: { endpointCount: 0, operationCount: 0, host: '-' } },
-      graphql: { operations: [], stats: { totalOperations: 0, queryCount: 0, mutationCount: 0 } },
+      graphql: {
+        operations: [],
+        endpoints: [],
+        stats: { totalOperations: 0, queryCount: 0, mutationCount: 0 },
+        sdl: { sdl: '', typeCount: 0, fieldCount: 0, rootTypes: { Query: 0, Mutation: 0, Subscription: 0 }, endpoints: [] }
+      },
       sri: { auditedResources: [], findings: [], stats: { total: 0, thirdPartyCount: 0, missingSriThirdPartyCount: 0 } },
       websocketInspector: { sockets: [], findings: [], stats: { total: 0, encryptedCount: 0, unencryptedCount: 0 } },
       storageAudit: { tokens: [], storageKeys: [], findings: [] },
       isolationMatrix: { isolation: {}, corsPolicies: [], findings: [] },
       idorStudio: { candidateEndpoints: [], stats: { totalCandidates: 0, mutatingCount: 0, sequentialIdCount: 0, highRiskCount: 0 }, findings: [], diffMatrix: [] },
       fraudShield: { riskLevel: 'SAFE', riskScore: 0, alerts: [], findings: [], stats: { alertsCount: 0, formsInspected: 0 } },
-      jsAstAudit: { obfuscationHits: [], hiddenRoutes: [], featureFlags: [], decodedStrings: [], taintFlows: [], astRuleHits: [], findings: [], stats: { scriptsAudited: 0, obfuscationCount: 0, hiddenRoutesCount: 0, featureFlagsCount: 0, taintFlowsCount: 0, astRuleHitsCount: 0 } },
+      jsAstAudit: { obfuscationHits: [], hiddenRoutes: [], lazyChunks: [], featureFlags: [], decodedStrings: [], taintFlows: [], astRuleHits: [], crossChunkSummary: { scriptsIndexed: 0, sanitizersCount: 0, sinksCount: 0, sourcesCount: 0, linkedSymbols: [] }, findings: [], stats: { scriptsAudited: 0, obfuscationCount: 0, hiddenRoutesCount: 0, lazyChunksCount: 0, featureFlagsCount: 0, taintFlowsCount: 0, astRuleHitsCount: 0, crossChunkLinkedCount: 0 } },
       oauthAudit: { flows: [], findings: [], stats: { flowsObserved: 0, missingPkceCount: 0, missingStateCount: 0, implicitLeakCount: 0 } },
       swCacheAudit: { serviceWorkers: [], cacheDiscrepancies: [], findings: [], stats: { serviceWorkersCount: 0, cacheDiscrepanciesCount: 0, cacheDeceptionRiskCount: 0 } },
       hydrationAudit: { leakedPaths: [], findings: [], stats: { storesInspected: 0, totalLeaks: 0 } },
@@ -1289,6 +1319,8 @@ export class SecurityAnalyzer {
       baasSurface: { backends: [], privilegedLeaks: [], findings: [], stats: { backendsCount: 0, privilegedLeaksCount: 0 } },
       templateAudit: { matches: [], findings: [], stats: { templatesEvaluated: 0, builtinCount: 0, customCount: 0, matchedCount: 0, skippedActiveCount: 0 } },
       secListIntel: { hits: [], stats: { candidatesScanned: 0, hitsCount: 0, customWordsCount: 0 } },
+      scopeAudit: { hasExplicitRules: false, defaultApex: '', inScopeCount: 0, outOfScopeCount: 0, inScopeUrls: [], outOfScopeUrls: [] },
+      bountyTriageStats: { total: 0, tier1Count: 0, tier2Count: 0, tier3Count: 0 },
       sinkDefenseMatrix: [],
       cliHandoff: { domain: '-', urlsTxt: '', routesTxt: '', nucleiCmd: '', semgrepCmd: '', curlAuditCmd: '', stats: { urlsCount: 0, routesCount: 0 } },
       localLabBenchmark: { isLocalhost: false, appType: 'GENERIC_LOCALHOST', appLabel: 'Not Assessed', detectedCount: 0, totalChecks: 0, detectionRatePercent: 0, challenges: [] },

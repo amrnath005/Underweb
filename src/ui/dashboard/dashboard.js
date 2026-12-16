@@ -31,6 +31,8 @@ import { ComplianceMatrix } from '../../security/compliance-matrix.js';
 import { TemplateEngine } from '../../security/template-engine.js';
 import { LocalLabMode } from '../../security/local-lab-mode.js';
 import { ActiveVerificationInterface } from '../../security/active-verifier.js';
+import { BountyTriageFilter } from '../../security/bounty-triage-filter.js';
+import { HarExporter } from '../../security/har-exporter.js';
 import { KNOWLEDGE_BASE } from '../../../data/providers.js';
 import { StorageManager } from '../../storage/indexeddb.js';
 import { TimeUtils } from '../../utils/time-utils.js';
@@ -58,11 +60,13 @@ let lastObservedCookies = [];
 function getCustomRuleOptions() {
   const rawTpl = localStorage.getItem('uw-custom-templates') || '';
   const rawWords = localStorage.getItem('uw-custom-seclist') || '';
+  const scopeRules = localStorage.getItem('uw-scope-rules') || '';
   const parsedTpl = rawTpl ? TemplateEngine.parseCustomTemplates(rawTpl) : { templates: [], errors: [] };
   const words = rawWords.split(',').map(w => w.trim()).filter(Boolean);
   return {
     customTemplates: parsedTpl.templates || [],
-    customSecListWords: words
+    customSecListWords: words,
+    scopeRules
   };
 }
 
@@ -2035,20 +2039,71 @@ function renderBugBountyTab(sec) {
 
   const targetUrl = currentSession?.url || (currentSession?.primaryDomain ? `https://${currentSession.primaryDomain}` : 'https://underweb.local');
 
-  // 1. Findings Triage with CVSS ratings
+  // Scope rules & HAR 1.2 controls
+  const scopeInput = document.getElementById('bountyScopeRulesInput');
+  const btnScope = document.getElementById('btnApplyScopeRules');
+  const scopeBadge = document.getElementById('bountyScopeBadge');
+  const btnHar = document.getElementById('btnExportHarArchive');
+
+  if (scopeInput && !scopeInput._initialized) {
+    scopeInput._initialized = true;
+    scopeInput.value = localStorage.getItem('uw-scope-rules') || '';
+  }
+  if (scopeBadge && sec.scopeAudit) {
+    const sAudit = sec.scopeAudit;
+    scopeBadge.textContent = `${sAudit.inScopeCount} In Scope / ${sAudit.outOfScopeCount} OOS`;
+    scopeBadge.className = `badge ${sAudit.inScopeCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+  if (btnScope && !btnScope._bound) {
+    btnScope._bound = true;
+    btnScope.addEventListener('click', () => {
+      localStorage.setItem('uw-scope-rules', scopeInput ? scopeInput.value.trim() : '');
+      renderSecurityTab(lastObservedCookies);
+    });
+  }
+  if (btnHar && !btnHar._bound) {
+    btnHar._bound = true;
+    btnHar.addEventListener('click', () => {
+      const harJson = HarExporter.serialize(currentSession || {}, {
+        rawScopeRules: localStorage.getItem('uw-scope-rules') || '',
+        redactAuthHeaders: true
+      });
+      const host = currentSession?.primaryDomain || 'capture';
+      triggerDownload(harJson, `underweb-${host}.har`, 'application/json');
+    });
+  }
+
+  // 1. Findings Triage with CVSS ratings & Signal-First Filter
+  const triageModeSelect = document.getElementById('bountyTriageModeSelect');
+  const savedMode = localStorage.getItem('uw-triage-mode') || 'SIGNAL_FIRST';
+  if (triageModeSelect && !triageModeSelect._initialized) {
+    triageModeSelect._initialized = true;
+    triageModeSelect.value = savedMode;
+  }
+  if (triageModeSelect && !triageModeSelect._bound) {
+    triageModeSelect._bound = true;
+    triageModeSelect.addEventListener('change', () => {
+      localStorage.setItem('uw-triage-mode', triageModeSelect.value);
+      renderBugBountyTab(currentSecurityReport);
+    });
+  }
+
+  const activeTriageMode = triageModeSelect ? triageModeSelect.value : savedMode;
+  const scopedFindings = (sec.findings || []).filter(f => f.inScope !== false);
+  const { filtered: triageFindings, stats: tStats } = BountyTriageFilter.filter(scopedFindings, activeTriageMode);
+
   const triageList = document.getElementById('bountyTriageList');
   const findingCountBadge = document.getElementById('bountyFindingCountBadge');
-  const triageFindings = (sec.findings || []).filter(f => f.severity !== 'INFO');
 
   if (findingCountBadge) {
-    findingCountBadge.textContent = `${triageFindings.length} Finding${triageFindings.length === 1 ? '' : 's'}`;
-    findingCountBadge.className = `badge ${triageFindings.length > 0 ? 'badge-rose' : 'badge-emerald'}`;
+    findingCountBadge.textContent = `${triageFindings.length} Shown (${tStats.tier1Count} High-Signal • ${tStats.tier3Count} Hidden Noise)`;
+    findingCountBadge.className = `badge ${tStats.tier1Count > 0 ? 'badge-rose' : (triageFindings.length > 0 ? 'badge-amber' : 'badge-emerald')}`;
   }
 
   if (triageList) {
     triageList.innerHTML = '';
     if (triageFindings.length === 0) {
-      triageList.innerHTML = '<div class="empty-state" style="padding: 16px; font-size: 12px; text-align: center; color: var(--text-secondary);">Zero exploitable security leaks or exposed vulnerabilities observed yet.</div>';
+      triageList.innerHTML = '<div class="empty-state" style="padding: 16px; font-size: 12px; text-align: center; color: var(--text-secondary);">No high-signal findings match current triage/scope filters. Switch mode above to inspect informational items.</div>';
     } else {
       triageFindings.forEach(f => {
         const cvss = BountyReportGenerator.deriveCvssFromFinding(f);
@@ -2056,6 +2111,11 @@ function renderBugBountyTab(sec) {
         card.className = 'finding-item';
         card.style.borderLeft = f.severity === 'CRITICAL' ? '3px solid #f43f5e' : f.severity === 'HIGH' ? '3px solid #fb7185' : '3px solid #f59e0b';
         card.style.marginBottom = '8px';
+        const tierLabel = f.bountyTriage?.tier === 'TIER_1_SUBMITTABLE_LEAD'
+          ? '<span class="badge badge-rose" style="font-size:10px;">HIGH-SIGNAL LEAD</span>'
+          : (f.bountyTriage?.tier === 'TIER_2_MANUAL_VERIFY'
+            ? '<span class="badge badge-amber" style="font-size:10px;">VERIFY AUTH/IMPACT</span>'
+            : '<span class="badge badge-neutral" style="font-size:10px;">HARDENING / OOS</span>');
 
         card.innerHTML = `
           <div class="finding-header" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -2063,6 +2123,7 @@ function renderBugBountyTab(sec) {
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span class="finding-title" style="font-weight:700;">${escapeHtml(f.title)}</span>
                 <span class="badge ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'badge-rose' : 'badge-amber'}">${f.severity}</span>
+                ${tierLabel}
                 <span class="badge badge-slate" style="font-family:monospace; font-size:10.5px;">CVSS: ${cvss.score} (${cvss.severity})</span>
                 ${f.cwe ? `<span class="badge badge-cyan" style="font-size:10px;">${f.cwe}</span>` : ''}
               </div>
@@ -2599,7 +2660,8 @@ function renderLearnTab(filterQuery = '') {
 }
 
 async function renderHistoryTab() {
-  const sessions = await StorageManager.getAllSessions();
+  const rawSessions = await StorageManager.getAllSessions();
+  const sessions = rawSessions.map(r => StorageManager.unwrapSnapshot(r));
   const container = document.getElementById('historyTableContainer');
   if (container) {
     container.innerHTML = '';
@@ -2642,11 +2704,22 @@ async function renderHistoryTab() {
             diffStatusBadge.className = `badge ${diff.status === 'REGRESSION_DETECTED' ? 'badge-rose' : (diff.status === 'IMPROVED' ? 'badge-emerald' : 'badge-neutral')}`;
           }
           const deltaPrefix = diff.scoreDelta > 0 ? '+' : '';
+          const driftHtml = (diff.scriptVersionDrifts && diff.scriptVersionDrifts.length)
+            ? `<div style="margin-top:8px; font-size:11px; color:var(--text-secondary);">
+                 <strong>Script Version Drifts:</strong>
+                 ${diff.scriptVersionDrifts.map(d => `<span class="badge badge-amber" style="margin-left:4px;">${escapeHtml(d.label)}: ${escapeHtml(d.fromVersion)} &rarr; ${escapeHtml(d.toVersion)}</span>`).join('')}
+               </div>`
+            : '';
+          const newScriptsHtml = (diff.newThirdPartyScripts && diff.newThirdPartyScripts.length)
+            ? `<div style="margin-top:6px; font-size:11px; color:var(--text-secondary);"><strong>New 3rd-Party Scripts (${diff.newThirdPartyScripts.length}):</strong> <code>${escapeHtml(diff.newThirdPartyScripts.slice(0, 4).join(', '))}</code></div>`
+            : '';
           diffResultEl.innerHTML = `
             <div style="padding:12px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border); font-size:12px;">
               <strong>Posture Comparison:</strong> Grade ${escapeHtml(diff.gradeB)} (${diff.scoreB}) &rarr; Grade ${escapeHtml(diff.gradeA)} (${diff.scoreA})
               <span class="badge ${diff.scoreDelta < 0 ? 'badge-rose' : 'badge-emerald'}" style="margin-left:6px;">${deltaPrefix}${diff.scoreDelta} pts</span>
-              <span style="margin-left:10px;">New Findings: <strong>${diff.newFindingsCount}</strong> | Resolved: <strong>${diff.resolvedFindingsCount}</strong> | New 3rd-Party Domains: <strong>${diff.newThirdPartyDomains.length}</strong></span>
+              <span style="margin-left:10px;">New Findings: <strong>${diff.newFindingsCount}</strong> | Resolved: <strong>${diff.resolvedFindingsCount}</strong> | New 3rd-Party Domains: <strong>${diff.newThirdPartyDomains.length}</strong> | New 3rd-Party Scripts: <strong>${(diff.newThirdPartyScripts || []).length}</strong></span>
+              ${driftHtml}
+              ${newScriptsHtml}
             </div>
           `;
         }
@@ -2850,6 +2923,44 @@ function renderGraphqlTab(sec) {
       });
     }
   }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
+  }
 }
 
 function renderSriTab(sec) {
@@ -2886,6 +2997,44 @@ function renderSriTab(sec) {
       });
     }
   }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
+  }
 }
 
 function renderWebSocketTab(sec) {
@@ -2919,6 +3068,44 @@ function renderWebSocketTab(sec) {
         tbody.appendChild(tr);
       });
     }
+  }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
   }
 }
 
@@ -3057,6 +3244,44 @@ function renderIsolationTab(sec) {
       });
     }
   }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
+  }
 }
 
 // ============================================================
@@ -3181,24 +3406,36 @@ function renderIdorDiffTab(sec) {
     });
   }
 
-  // Passive Cross-Tab Recorded Snapshot Diff
+  // Passive Cross-Tab Recorded Snapshot Diff & Auto Role Correlation
   const snapSelect = document.getElementById('idorSnapshotCompareSelect');
   const btnSnapDiff = document.getElementById('btnRunSnapshotIdorDiff');
+  const autoRoleEl = document.getElementById('idorAutoRoleSummary');
   if (snapSelect) {
     StorageManager.getAllSessions().then((savedList = []) => {
       const currentVal = snapSelect.value;
       snapSelect.innerHTML = '<option value="">Select saved session snapshot...</option>';
-      savedList.forEach(s => {
+      savedList.forEach(raw => {
+        const s = StorageManager.unwrapSnapshot(raw);
         snapSelect.innerHTML += `<option value="${escapeHtml(s.id)}">${escapeHtml(s.primaryDomain || 'Tab')} (${escapeHtml((s.runtime?.apis || []).length)} APIs &bull; ${escapeHtml(new Date(s.startTime).toLocaleTimeString())})</option>`;
       });
       if (currentVal) snapSelect.value = currentVal;
+
+      if (autoRoleEl) {
+        const autoCorr = IdorDiffStudio.autoCorrelateSameOriginTabs(currentSession || {}, savedList);
+        if (autoCorr.peerCount === 0) {
+          autoRoleEl.textContent = 'Tip: Save a second same-domain session (e.g., Guest or secondary user tab) to correlate shared API schema fields passively.';
+        } else {
+          autoRoleEl.innerHTML = `<span class="badge badge-cyan">AUTO ROLE CORRELATION</span> Detected <strong>${autoCorr.peerCount}</strong> saved same-apex peer session(s) sharing <strong>${autoCorr.totalSharedEndpoints}</strong> API path(s). Pick one above to inspect key diffs.`;
+        }
+      }
 
       if (btnSnapDiff && !btnSnapDiff._bound) {
         btnSnapDiff._bound = true;
         btnSnapDiff.addEventListener('click', async () => {
           const resultEl = document.getElementById('idorLiveDiffResult');
           const latestSaved = await StorageManager.getAllSessions();
-          const picked = latestSaved.find(s => String(s.id) === String(snapSelect.value));
+          const rawPicked = latestSaved.find(s => String(s.id) === String(snapSelect.value));
+          const picked = rawPicked ? StorageManager.unwrapSnapshot(rawPicked) : null;
           if (!resultEl) return;
           if (!picked) {
             resultEl.textContent = 'Select a saved session snapshot to compare captured API responses passively.';
@@ -3213,6 +3450,8 @@ function renderIdorDiffTab(sec) {
                 <span class="badge ${r.state === 'PROPERLY_ENFORCED' ? 'badge-emerald' : 'badge-amber'}">${escapeHtml(r.state)}</span>
                 <code style="margin-left:6px;">${escapeHtml(r.endpoint)}</code> &mdash;
                 Status ${r.statusA} vs ${r.statusB} | Shared Keys: ${r.sharedKeysCount}
+                ${(r.keysOnlyInA && r.keysOnlyInA.length) ? `<div style="font-size:10.5px; color:var(--text-secondary); margin-top:3px;">Keys only in current tab: <code>${escapeHtml(r.keysOnlyInA.slice(0, 8).join(', '))}</code></div>` : ''}
+                ${(r.keysOnlyInB && r.keysOnlyInB.length) ? `<div style="font-size:10.5px; color:var(--text-secondary);">Keys only in compared tab: <code>${escapeHtml(r.keysOnlyInB.slice(0, 8).join(', '))}</code></div>` : ''}
               </div>
             `).join('');
           }
@@ -3332,21 +3571,62 @@ function renderFraudShieldTab(sec) {
       });
     }
   }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
+  }
 }
 
 function renderJsAstTab(sec) {
   const ast = (sec && sec.jsAstAudit) || {};
   const obf = ast.obfuscationHits || [];
   const routes = ast.hiddenRoutes || [];
+  const lazyChunks = ast.lazyChunks || [];
   const flags = ast.featureFlags || [];
   const decoded = ast.decodedStrings || [];
   const taintFlows = ast.taintFlows || [];
   const astRuleHits = ast.astRuleHits || [];
+  const crossChunkLinked = ast.crossChunkSummary?.linkedSymbols || [];
 
   const obfEl = document.getElementById('jsAstStatObfuscation');
   const routesEl = document.getElementById('jsAstStatRoutes');
   const flagsEl = document.getElementById('jsAstStatFlags');
   const taintEl = document.getElementById('jsAstStatTaintFlows');
+  const crossEl = document.getElementById('jsAstStatCrossChunk');
   const badge = document.getElementById('jsAstCountBadge');
   const tbody = document.getElementById('jsAstTbody');
 
@@ -3354,7 +3634,8 @@ function renderJsAstTab(sec) {
   if (routesEl) routesEl.textContent = routes.length;
   if (flagsEl) flagsEl.textContent = flags.length;
   if (taintEl) taintEl.textContent = taintFlows.length;
-  if (badge) badge.textContent = `${routes.length} Routes / ${taintFlows.length} Flows`;
+  if (crossEl) crossEl.textContent = crossChunkLinked.length;
+  if (badge) badge.textContent = `${routes.length} Routes / ${lazyChunks.length} Lazy Chunks / ${taintFlows.length} Flows`;
 
   if (tbody) {
     const rows = [
@@ -3363,6 +3644,11 @@ function renderJsAstTab(sec) {
         val: `${(tf.trace || []).join(' -> ')} (L${tf.sinkLine}:${tf.sinkCol})${tf.sanitized ? ' [Sanitized/Guarded]' : ' [UNSANITIZED]'}`,
         src: tf.scriptUrl || 'AST Engine'
       })),
+      ...crossChunkLinked.map(lk => ({
+        cat: lk.role || 'CROSS_CHUNK',
+        val: `${lk.symbol}${lk.sinkType ? ` (${lk.sinkType})` : ''}`,
+        src: lk.source || 'CrossChunkLinker'
+      })),
       ...astRuleHits.map(r => ({
         cat: 'AST_RULE',
         val: `[${r.ruleId}] ${r.title} (L${r.line}:${r.column})`,
@@ -3370,6 +3656,7 @@ function renderJsAstTab(sec) {
       })),
       ...obf.map(h => ({ cat: 'OBFUSCATION', val: `${h.technique}: ${h.snippet}`, src: h.source })),
       ...routes.map(r => ({ cat: 'HIDDEN_ROUTE', val: r, src: 'JS Bundle' })),
+      ...lazyChunks.map(lc => ({ cat: 'LAZY_CHUNK', val: lc, src: 'Dynamic import()' })),
       ...flags.map(f => ({ cat: 'FEATURE_FLAG', val: `${f.flag} = ${f.value}`, src: f.source })),
       ...decoded.map(d => ({ cat: d.kind || 'DECODED', val: d.value, src: d.source || 'Lexer Deobfuscator' }))
     ];
@@ -3391,6 +3678,44 @@ function renderJsAstTab(sec) {
         tbody.appendChild(tr);
       });
     }
+  }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
   }
 }
 
@@ -3422,6 +3747,44 @@ function renderOAuthTab(sec) {
       });
     }
   }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
+  }
 }
 
 function renderSwCacheTab(sec) {
@@ -3449,6 +3812,44 @@ function renderSwCacheTab(sec) {
         tbody.appendChild(tr);
       });
     }
+  }
+
+  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
+  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
+  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
+  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
+  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
+
+  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
+  if (sdlPreviewEl) {
+    sdlPreviewEl.textContent = sdlText;
+  }
+  if (sdlStatsEl) {
+    const tCount = sdlInfo.typeCount || 0;
+    const fCount = sdlInfo.fieldCount || 0;
+    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
+    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
+  }
+
+  if (btnCopySdl && !btnCopySdl._bound) {
+    btnCopySdl._bound = true;
+    btnCopySdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        btnCopySdl.textContent = 'Copied!';
+        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
+      }).catch(() => {});
+    });
+  }
+
+  if (btnDownloadSdl && !btnDownloadSdl._bound) {
+    btnDownloadSdl._bound = true;
+    btnDownloadSdl.addEventListener('click', () => {
+      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
+      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
+    });
   }
 }
 
@@ -3731,6 +4132,44 @@ function renderDefenseTab(sec) {
         }
       } catch (err) {
         if (resultsEl) resultsEl.textContent = `Local check error: ${err.message}`;
+      }
+    });
+  }
+
+  const btnDevQa = document.getElementById('btnRunLocalDevQa');
+  if (btnDevQa && !btnDevQa._bound) {
+    btnDevQa._bound = true;
+    btnDevQa.addEventListener('click', async () => {
+      const resultsEl = document.getElementById('localLabActiveResults');
+      const tokenEl = document.getElementById('localLabAuthToken');
+      const authToken = tokenEl ? tokenEl.value.trim() : '';
+      const targetUrl = currentSession?.url || '';
+      const verifier = new ActiveVerificationInterface({
+        enabled: true,
+        authorizationToken: authToken || null
+      });
+      if (!targetUrl || !verifier.canVerify(targetUrl).permitted) {
+        if (resultsEl) {
+          resultsEl.textContent = verifier.canVerify(targetUrl).reason || 'Pre-prod Dev QA runs strictly on localhost / 127.0.0.1 with an authorization token.';
+        }
+        return;
+      }
+      if (resultsEl) resultsEl.textContent = 'Running read-only loopback Dev QA verification...';
+      try {
+        const origin = new URL(targetUrl).origin;
+        const qa = await LocalLabMode.runPreProductionDevQa(origin, verifier);
+        if (resultsEl) {
+          if (!qa.executed) {
+            resultsEl.textContent = qa.reason || 'Pre-prod Dev QA skipped.';
+          } else {
+            resultsEl.innerHTML = qa.checks.map(chk => {
+              const cls = chk.status === 'PASS' ? 'badge-emerald' : (chk.status === 'WARN' ? 'badge-amber' : 'badge-rose');
+              return `<div style="margin-top:4px;"><span class="badge ${cls}" style="font-size:10px;">${escapeHtml(chk.status)}</span> <strong>${escapeHtml(chk.name)}:</strong> ${escapeHtml(chk.detail)}</div>`;
+            }).join('');
+          }
+        }
+      } catch (err) {
+        if (resultsEl) resultsEl.textContent = `Local Dev QA error: ${err.message}`;
       }
     });
   }

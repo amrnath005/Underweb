@@ -414,24 +414,35 @@ export class IdorDiffStudio {
     const results = [];
     const findings = [];
 
+    const normalizeEndpointPath = (pathname = '') => String(pathname)
+      .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/{uuid}')
+      .replace(/\/\d+(?=\/|$)/g, '/{id}');
+
     const byPathB = new Map();
+    const byNormPathB = new Map();
     for (const b of apisB) {
       if (!b || !b.url) continue;
       try {
         const u = new URL(b.url);
-        byPathB.set(`${b.method || 'GET'}:${u.pathname}`, b);
+        const method = b.method || 'GET';
+        byPathB.set(`${method}:${u.pathname}`, b);
+        byNormPathB.set(`${method}:${normalizeEndpointPath(u.pathname)}`, b);
       } catch {}
     }
 
     for (const a of apisA) {
       if (!a || !a.url || !a.response) continue;
       let pathKey;
+      let normPathKey;
       try {
-        pathKey = `${a.method || 'GET'}:${new URL(a.url).pathname}`;
+        const pathname = new URL(a.url).pathname;
+        const method = a.method || 'GET';
+        pathKey = `${method}:${pathname}`;
+        normPathKey = `${method}:${normalizeEndpointPath(pathname)}`;
       } catch {
         continue;
       }
-      const matchB = byPathB.get(pathKey);
+      const matchB = byPathB.get(pathKey) || byNormPathB.get(normPathKey);
       if (!matchB || !matchB.response) continue;
 
       const diff = this.diffSessions(
@@ -439,7 +450,18 @@ export class IdorDiffStudio {
         { status: matchB.status || 200, body: matchB.response, isAnonymous: false },
         { resourceUrl: a.url, paramValue: pathKey }
       );
-      results.push({ endpoint: pathKey, urlA: a.url, urlB: matchB.url, ...diff });
+      const keysA = new Set(this.extractKeys(a.response));
+      const keysB = new Set(this.extractKeys(matchB.response));
+      const keysOnlyInA = Array.from(keysA).filter(k => !keysB.has(k));
+      const keysOnlyInB = Array.from(keysB).filter(k => !keysA.has(k));
+      results.push({
+        endpoint: pathKey,
+        urlA: a.url,
+        urlB: matchB.url,
+        keysOnlyInA,
+        keysOnlyInB,
+        ...diff
+      });
       if (diff.finding) findings.push(diff.finding);
     }
 
@@ -447,6 +469,46 @@ export class IdorDiffStudio {
       comparedCount: results.length,
       results,
       findings
+    };
+  }
+
+  /**
+   * Automatically correlate the active session against all saved same-apex sessions passively
+   * to spot multi-role schema overlaps without making any replay requests.
+   * @param {object} currentSnapshot
+   * @param {Array<object>} [savedSnapshots=[]]
+   * @returns {object}
+   */
+  static autoCorrelateSameOriginTabs(currentSnapshot = {}, savedSnapshots = []) {
+    const curApex = currentSnapshot.primaryApex || currentSnapshot.primaryDomain || '';
+    const comparisons = [];
+    if (!curApex || !Array.isArray(savedSnapshots)) {
+      return { peerCount: 0, totalSharedEndpoints: 0, comparisons: [] };
+    }
+
+    for (const rawPeer of savedSnapshots) {
+      if (!rawPeer) continue;
+      const peer = (rawPeer.snapshot && typeof rawPeer.snapshot === 'object')
+        ? { ...rawPeer.snapshot, id: rawPeer.id ?? rawPeer.snapshot.id }
+        : rawPeer;
+      if (String(peer.id) === String(currentSnapshot.id) && peer.startTime === currentSnapshot.startTime) continue;
+      const peerApex = peer.primaryApex || peer.primaryDomain || '';
+      if (peerApex !== curApex) continue;
+      const diffRes = this.compareRecordedTabSnapshots(currentSnapshot, peer);
+      if (diffRes.comparedCount > 0) {
+        comparisons.push({
+          peerDomain: peer.primaryDomain || curApex,
+          peerTimestamp: peer.startTime || null,
+          ...diffRes
+        });
+      }
+    }
+
+    const totalSharedEndpoints = comparisons.reduce((sum, c) => sum + c.comparedCount, 0);
+    return {
+      peerCount: comparisons.length,
+      totalSharedEndpoints,
+      comparisons
     };
   }
 

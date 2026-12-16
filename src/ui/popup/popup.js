@@ -8,6 +8,9 @@ import { FingerprintEngine } from '../../detection/fingerprint-engine.js';
 import { LeakDetector } from '../../security/leak-detector.js';
 import { FraudShieldAnalyzer } from '../../security/fraud-shield-analyzer.js';
 import { SecurityAnalyzer } from '../../security/security-analyzer.js';
+import { BountyTriageFilter, BOUNTY_TRIAGE_MODES } from '../../security/bounty-triage-filter.js';
+import { HarExporter } from '../../security/har-exporter.js';
+import { ScopeManager } from '../../security/scope-manager.js';
 
 function createEmptySession(tabId, url = '', title = '') {
   let host = '';
@@ -308,10 +311,115 @@ document.addEventListener('DOMContentLoaded', async () => {
     const lsCount = session.runtime && session.runtime.storage ? session.runtime.storage.localStorageCount : 0;
     storageMetric.textContent = `${lsCount} LocalStorage Keys`;
 
+    const popupSignalLeadBadge = document.getElementById('popupSignalLeadBadge');
     const popupScoreBadge = document.getElementById('popupScoreBadge');
     const popupFindingsList = document.getElementById('popupFindingsList');
     const popupHeaderWarn = document.getElementById('popupHeaderWarn');
     const btnPopupReloadScan = document.getElementById('btnPopupReloadScan');
+    const btnPopupCopyUrls = document.getElementById('btnPopupCopyUrls');
+    const btnPopupExportHar = document.getElementById('btnPopupExportHar');
+    const btnPopupRescan = document.getElementById('btnPopupRescan');
+
+    const getSavedScopeRules = () => {
+      try { return localStorage.getItem('uw-scope-rules') || ''; } catch { return ''; }
+    };
+
+    const flashButtonLabel = (btn, tempText, fallbackText, delayMs = 1400) => {
+      if (!btn) return;
+      btn.textContent = tempText;
+      setTimeout(() => {
+        if (btn) btn.textContent = fallbackText;
+      }, delayMs);
+    };
+
+    const isHttpActive = !!(activeTab && activeTab.url && activeTab.url.startsWith('http'));
+    [btnPopupCopyUrls, btnPopupExportHar, btnPopupRescan].forEach(btn => {
+      if (btn && !isHttpActive) btn.disabled = true;
+    });
+
+    if (btnPopupCopyUrls && !btnPopupCopyUrls._bound) {
+      btnPopupCopyUrls._bound = true;
+      btnPopupCopyUrls.addEventListener('click', async () => {
+        if (!session) return;
+        const rules = ScopeManager.parseRules(getSavedScopeRules());
+        const defaultApex = session.primaryApex || session.primaryDomain || '';
+        const candidates = [
+          session.url,
+          ...((session.requests || []).map(r => r && r.url)),
+          ...((session.runtime?.apis || []).map(a => a && a.url))
+        ].filter(u => typeof u === 'string' && u.startsWith('http'));
+
+        const inScopeUrls = Array.from(new Set(candidates)).filter(
+          u => ScopeManager.evaluateUrl(u, rules, defaultApex).inScope
+        );
+
+        if (inScopeUrls.length === 0) {
+          flashButtonLabel(btnPopupCopyUrls, '0 In-Scope', 'Copy URLs');
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(inScopeUrls.join('\n'));
+            flashButtonLabel(btnPopupCopyUrls, `Copied ${inScopeUrls.length}`, 'Copy URLs');
+          } else {
+            flashButtonLabel(btnPopupCopyUrls, 'No Clipboard', 'Copy URLs');
+          }
+        } catch {
+          flashButtonLabel(btnPopupCopyUrls, 'Copy Failed', 'Copy URLs');
+        }
+      });
+    }
+
+    if (btnPopupExportHar && !btnPopupExportHar._bound) {
+      btnPopupExportHar._bound = true;
+      btnPopupExportHar.addEventListener('click', () => {
+        if (!session) return;
+        const harText = HarExporter.serialize(session, {
+          rawScopeRules: getSavedScopeRules(),
+          redactAuthHeaders: true
+        });
+        const safeDomain = String(session.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
+        const blob = new Blob([harText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeDomain}-underweb.har`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        flashButtonLabel(btnPopupExportHar, 'Exported!', 'Export HAR 1.2');
+      });
+    }
+
+    if (btnPopupRescan && !btnPopupRescan._bound) {
+      btnPopupRescan._bound = true;
+      btnPopupRescan.addEventListener('click', async () => {
+        if (!activeTab || typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
+        btnPopupRescan.disabled = true;
+        btnPopupRescan.textContent = 'Scanning...';
+        try {
+          await chrome.runtime.sendMessage({ action: 'RESCAN_ACTIVE_TAB', tabId: activeTab.id });
+          await new Promise(resolve => setTimeout(resolve, 450));
+          const updated = await chrome.runtime.sendMessage({ action: 'GET_TAB_SESSION', tabId: activeTab.id });
+          if (updated && updated.session) {
+            session = updated.session;
+          }
+          if (chrome.cookies && chrome.cookies.getAll && session?.url?.startsWith('http')) {
+            chrome.cookies.getAll({ url: session.url }, (freshCookies) => {
+              renderPopupSecurity(freshCookies || []);
+            });
+          } else {
+            renderPopupSecurity([]);
+          }
+          flashButtonLabel(btnPopupRescan, 'Updated!', 'Rescan Tab');
+        } catch {
+          flashButtonLabel(btnPopupRescan, 'Retry', 'Rescan Tab');
+        } finally {
+          btnPopupRescan.disabled = !isHttpActive;
+        }
+      });
+    }
 
     if (btnPopupReloadScan && activeTab) {
       btnPopupReloadScan.onclick = async () => {
@@ -327,6 +435,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const renderPopupSecurity = (cookies = []) => {
       cookieMetric.textContent = `${cookies.length} Cookie${cookies.length === 1 ? '' : 's'}`;
       const sec = SecurityAnalyzer.analyze(session, cookies);
+
+      const triage = BountyTriageFilter.filter(sec.findings || [], BOUNTY_TRIAGE_MODES.LEADS_ONLY);
+      const leadCount = triage.filtered.length;
+      if (popupSignalLeadBadge) {
+        popupSignalLeadBadge.textContent = `${leadCount} Tier-1 Lead${leadCount === 1 ? '' : 's'}`;
+        popupSignalLeadBadge.className = leadCount > 0 ? 'badge badge-red' : 'badge badge-emerald';
+      }
 
       if (popupHeaderWarn) {
         popupHeaderWarn.style.display = (session.url && session.url.startsWith('http') && sec.assessmentState !== 'ASSESSED') ? 'flex' : 'none';

@@ -4,8 +4,9 @@
 // keeping compact extracted artifacts (routes, build manifests, banners, masked secret notices).
 
 const ROUTE_LITERAL_REGEX = /["'`](\/(?:(?:api|admin|internal|dashboard|auth|oauth|graphql|v[1-9]|settings|account|billing)(?:\/[a-zA-Z0-9_.:-]+)*|(?:work|services|products|users|projects)\/[a-zA-Z0-9_-]+))["'`]/g;
-const BANNER_VERSION_REGEX = /\b(jQuery|Lodash|Axios|React|Next\.js|DOMPurify|Handlebars|Marked|Moment\.js|Three\.js)\s*v?(\d+\.\d+\.\d+)\b/gi;
+const BANNER_VERSION_REGEX = /\b(jQuery|Lodash|Axios|React|Next\.js|DOMPurify|Handlebars|Marked|Moment\.js|Three\.js|Chart\.js|Quill|Swiper)\s*v?(\d+\.\d+\.\d+)\b/gi;
 const NEXT_CHUNK_MANIFEST_REGEX = /"([a-zA-Z0-9_/-]+\.js)"|\b(__BUILD_MANIFEST|self\.__next_f)\b/g;
+const LAZY_IMPORT_CHUNK_REGEX = /\bimport\s*\(\s*["'`](\.?\/?[a-zA-Z0-9_./-]+\.(?:js|mjs))["'`]\s*\)|["'`](\/(?:_next\/static\/chunks|assets|static\/js|chunks)\/[a-zA-Z0-9_./-]+\.(?:js|mjs))["'`]/g;
 
 export class BundleStreamScanner {
   /**
@@ -50,10 +51,22 @@ export class BundleStreamScanner {
       sourceMappingUrl = smMatch[1];
     }
 
+    const lazyChunksSet = new Set();
+    LAZY_IMPORT_CHUNK_REGEX.lastIndex = 0;
+    let lm;
+    while ((lm = LAZY_IMPORT_CHUNK_REGEX.exec(code)) !== null) {
+      const candidate = lm[1] || lm[2];
+      if (candidate && candidate.length <= 160 && !candidate.startsWith('//')) {
+        lazyChunksSet.add(candidate);
+        if (lazyChunksSet.size >= 25) break;
+      }
+    }
+
     return {
       source: sourceUrl,
       byteLength: code.length,
       routes: Array.from(routesSet),
+      lazyChunks: Array.from(lazyChunksSet),
       dependencyBanners: banners,
       hasBuildManifest,
       sourceMappingUrl

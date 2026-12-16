@@ -52,6 +52,9 @@ import { runRuntimeTelemetryTests } from './runtime-telemetry.test.js';
 import { runVeteranIntelTests } from './veteran-intel.test.js';
 import { runRecon5x5Tests } from './recon-5x5.test.js';
 import { runSemgrepNucleiLabTests, runSemgrepNucleiLabAsyncTests } from './semgrep-nuclei-lab.test.js';
+import { runBounty5x5Tests } from './bounty-5x5.test.js';
+import { runDevQaLazyChunkTests, runDevQaAsyncTests } from './devqa-lazychunks.test.js';
+import { runSuite51SyncTests, runSuite51AsyncE2ETests } from './e2e-suite51.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -68,7 +71,7 @@ function assert(condition, message) {
 
 function suite(name, fn) {
   console.log(`\n\x1b[36m--- Suite: ${name} ---\x1b[0m`);
-  fn();
+  return fn();
 }
 
 // -------------------------------------------------------------
@@ -1273,6 +1276,19 @@ runRecon5x5Tests(suite, assert);
 // -------------------------------------------------------------
 runSemgrepNucleiLabTests(suite, assert);
 await runSemgrepNucleiLabAsyncTests(suite, assert);
+
+// -------------------------------------------------------------
+// 49. 5/5 Bounty Sidekick Upgrades (HTML/Maps, Cross-Chunk AST, Signal Shield, Scope/HAR)
+// -------------------------------------------------------------
+runBounty5x5Tests(suite, assert);
+
+// -------------------------------------------------------------
+// 50. Dynamic import() Lazy Chunks & Pre-Production Loopback Dev QA
+// -------------------------------------------------------------
+runDevQaLazyChunkTests(suite, assert);
+await runDevQaAsyncTests(suite, assert);
+runSuite51SyncTests(suite, assert);
+await runSuite51AsyncE2ETests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

@@ -44,6 +44,7 @@
       "matches": ["<all_urls>"]
     }
   ],
+  "devtools_page": "src/ui/devtools/devtools.html",
   "action": {
     "default_popup": "src/ui/popup/popup.html",
     "default_title": "Underweb — Website Intelligence",

@@ -71,7 +71,7 @@ export class DomXssAnalyzer {
    * @param {string} sourceUrl
    * @returns {{ flows: Array<object>, findings: Array<object> }}
    */
-  static analyzeScript(code = '', sourceUrl = '') {
+  static analyzeScript(code = '', sourceUrl = '', crossChunkContext = {}) {
     if (!code || typeof code !== 'string') {
       return { flows: [], findings: [] };
     }
@@ -80,8 +80,8 @@ export class DomXssAnalyzer {
     const findings = [];
     const astCoveredKeys = new Set();
 
-    // 1. Semgrep-style AST Intraprocedural Taint Tracking (multi-hop + per-path sanitizer awareness)
-    const astResult = JsAstEngine.analyze(code, sourceUrl);
+    // 1. Semgrep-style AST Intraprocedural Taint Tracking (multi-hop + per-path sanitizer + cross-chunk awareness)
+    const astResult = JsAstEngine.analyze(code, sourceUrl, crossChunkContext);
     for (const af of astResult.taintFlows) {
       if (!['HTML_BODY', 'JAVASCRIPT_CODE', 'HTML_ATTRIBUTE', 'URL_NAVIGATION'].includes(af.sinkContext)) {
         continue;

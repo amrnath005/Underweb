@@ -15,11 +15,13 @@ export class BountyReportBuilder {
     const targetUrl = context.targetUrl || finding.affectedUrl || 'Target Web Application';
     const cvss = finding.cvss || (finding.severity === 'CRITICAL' ? 9.8 : finding.severity === 'HIGH' ? 8.2 : 5.3);
 
+    const version = context.version || '1.3.0';
+
     return `# [${finding.severity}] ${finding.title}
 
 **Target Asset:** \`${targetUrl}\`
 **Date of Discovery:** ${now}
-**Tool:** Underweb Passive Security Exoskeleton (v1.2.0)
+**Tool:** Underweb Passive Security Exoskeleton (v${version})
 **Vulnerability Type:** ${finding.cwe || 'CWE-200'} — ${finding.cweName || 'Exposure of Sensitive Information'}
 **Severity Rating:** ${finding.severity} (CVSS v3.1 Score: ${cvss})
 
@@ -110,6 +112,10 @@ ${finding.remediation || 'Remove sensitive credentials from all client-side bund
             physicalLocation: {
               artifactLocation: {
                 uri: f.affectedUrl || targetUrl
+              },
+              region: {
+                startLine: f.line || f.startLine || 1,
+                startColumn: f.column || f.startColumn || 1
               }
             }
           }
@@ -125,7 +131,7 @@ ${finding.remediation || 'Remove sensitive credentials from all client-side bund
           tool: {
             driver: {
               name: 'Underweb',
-              version: '1.2.0',
+              version: context.version || '1.3.0',
               informationUri: 'https://github.com/amrnath005/Underweb',
               rules: rules
             }
@@ -154,7 +160,7 @@ ${finding.remediation || 'Remove sensitive credentials from all client-side bund
     let md = `# [Reconnaissance Dossier] Target Attack Surface & Client Security Audit\n\n`;
     md += `**Target Asset:** \`${targetUrl}\`\n`;
     md += `**Audit Date:** ${now}\n`;
-    md += `**Auditor Tool:** Underweb Passive Security Exoskeleton (v1.2.0)\n`;
+    md += `**Auditor Tool:** Underweb Passive Security Exoskeleton (v${context.version || '1.3.0'})\n`;
     md += `**Security Score:** ${security.score !== null ? security.score + '/100' : 'N/A'} (Grade ${security.grade || 'N/A'})\n\n`;
     md += `---\n\n`;
 

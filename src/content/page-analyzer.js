@@ -248,7 +248,7 @@
           const ct = (response.headers && response.headers.get('content-type') || '').toLowerCase();
           if (!ct.includes('event-stream') && (!ct || /json|text|javascript|xml|graphql|html/i.test(ct))) {
             response.clone().text().then(txt => {
-              if (txt) finishPayload.response = txt.slice(0, 32768);
+              if (txt) finishPayload.response = txt.slice(0, 131072);
               emitToContentScript('API_REQUEST_FINISH', finishPayload);
             }).catch(() => {
               emitToContentScript('API_REQUEST_FINISH', finishPayload);
@@ -321,7 +321,7 @@
           const ct = (this.getResponseHeader && (this.getResponseHeader('content-type') || '')).toLowerCase();
           if ((!this.responseType || this.responseType === 'text') && !ct.includes('event-stream') && (!ct || /json|text|javascript|xml|graphql|html/i.test(ct))) {
             if (typeof this.responseText === 'string' && this.responseText.length > 0) {
-              resText = this.responseText.slice(0, 32768);
+              resText = this.responseText.slice(0, 131072);
             }
           }
         } catch {}

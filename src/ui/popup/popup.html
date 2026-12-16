@@ -119,11 +119,21 @@
     <div class="section-block">
       <div class="section-title">
         <span>Security Posture &amp; Top Findings</span>
-        <span id="popupScoreBadge" class="badge badge-neutral">Scanning...</span>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span id="popupSignalLeadBadge" class="badge badge-neutral">0 Tier-1 Leads</span>
+          <span id="popupScoreBadge" class="badge badge-neutral">Scanning...</span>
+        </div>
       </div>
       <div id="popupFindingsList" style="display: flex; flex-direction: column; gap: 5px;">
         <span class="empty-state-text">Evaluating headers, cookies, scripts &amp; endpoints...</span>
       </div>
+    </div>
+
+    <!-- QUICK ACTIONS -->
+    <div id="popupQuickActions" class="popup-quick-actions">
+      <button id="btnPopupCopyUrls" class="btn-quick-action" title="Copy in-scope captured URLs to clipboard">Copy URLs</button>
+      <button id="btnPopupExportHar" class="btn-quick-action" title="Download redacted HAR 1.2 archive">Export HAR 1.2</button>
+      <button id="btnPopupRescan" class="btn-quick-action" title="Re-trigger passive extraction on active tab">Rescan Tab</button>
     </div>
 
     <!-- FOOTER -->

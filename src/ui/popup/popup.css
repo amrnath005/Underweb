@@ -260,3 +260,40 @@ body {
   background: var(--accent);
   color: #ffffff;
 }
+
+/* Quick Action Row */
+.popup-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--bg-base);
+  border-bottom: 1px solid var(--border);
+}
+
+.btn-quick-action {
+  padding: 6px 6px;
+  background: var(--bg-muted);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all var(--dur-fast) var(--ease);
+}
+
+.btn-quick-action:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-base);
+}
+
+.btn-quick-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

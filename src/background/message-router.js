@@ -116,9 +116,11 @@ export class MessageRouter {
         if (message.payload.fraudTelemetry) session.runtime.fraudTelemetry = message.payload.fraudTelemetry;
         if (message.payload.hydrationStates) session.runtime.hydrationStates = message.payload.hydrationStates;
         if (message.payload.inlineScripts) session.runtime.inlineScripts = message.payload.inlineScripts;
+        if (Array.isArray(message.payload.scripts)) session.runtime.scripts = message.payload.scripts;
         if (message.payload.fingerprintingEvents) session.runtime.fingerprintingEvents = message.payload.fingerprintingEvents;
         if (message.payload.prototypePollutedKeys) session.runtime.prototypePollutedKeys = message.payload.prototypePollutedKeys;
         if (message.payload.cspViolations) session.runtime.cspViolations = message.payload.cspViolations;
+        if (typeof message.payload.documentHtml === 'string') session.runtime.documentHtml = message.payload.documentHtml.slice(0, 150000);
         if (message.payload.security) {
           Object.assign(session.security, message.payload.security);
         }
@@ -189,6 +191,29 @@ export class MessageRouter {
       const session = await this.sessionManager.getAsync(tabId);
       return session ? { success: true, data: session.getSnapshot() } : { success: false };
     });
+
+    // 6. Receive full HTTP response bodies captured natively via Chrome/Firefox DevTools network API
+    this.register('DEVTOOLS_BODY_TELEMETRY', async (message) => {
+      const { tabId, payload } = message;
+      if (!tabId || !payload || !payload.url || UrlUtils.isInternalOrSpecial(payload.url)) {
+        return { success: false };
+      }
+      const session = await this.sessionManager.getOrCreateAsync(tabId, payload.url);
+      session.recordRequest({
+        requestId: payload.requestId || `dt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        url: payload.url,
+        method: payload.method || 'GET',
+        type: payload.type || 'other',
+        status: payload.status || 200,
+        requestHeaders: payload.requestHeaders || {},
+        responseHeaders: payload.responseHeaders || {},
+        postData: payload.postData || payload.requestBody || '',
+        responseBody: payload.responseBody || ''
+      });
+      this.evaluateTabBadgeAlert(tabId, session);
+      this.sessionManager.schedulePersist(tabId);
+      return { success: true };
+    });
   }
 
   /**
@@ -239,8 +264,25 @@ export class MessageRouter {
     } catch {}
   }
 
+  static resolveLazyChunkUrls(lazyChunks = [], baseUrl, pageOrigin) {
+    const resolved = [];
+    const seen = new Set();
+    if (!Array.isArray(lazyChunks) || !baseUrl || !pageOrigin) return resolved;
+    for (const chunkRef of lazyChunks) {
+      if (typeof chunkRef !== 'string' || !chunkRef.trim()) continue;
+      try {
+        const u = new URL(chunkRef.trim(), baseUrl);
+        if (u.origin === pageOrigin && /\.(?:js|mjs)(?:\?|$)/i.test(u.href) && !seen.has(u.href)) {
+          seen.add(u.href);
+          resolved.push(u.href);
+        }
+      } catch {}
+    }
+    return resolved.slice(0, 12);
+  }
+
   /**
-   * Safely fetch up to 12 first-party <script src> bundles and auto-resolve declared sourceMappingURLs.
+   * Safely fetch up to 20 first-party <script src> and lazy import() bundles and resolve sourceMappingURLs.
    */
   async prefetchFirstPartyScripts(tabId, session) {
     if (typeof fetch !== 'function' || !session || !session.url || session._prefetchInFlight) return;
@@ -255,18 +297,25 @@ export class MessageRouter {
       if (!session.runtime.fetchedScripts) session.runtime.fetchedScripts = [];
       if (!session.runtime.bundleArtifacts) session.runtime.bundleArtifacts = [];
       if (!session.runtime.sourceMapSources) session.runtime.sourceMapSources = [];
+      if (!session.runtime.sourceMapContents) session.runtime.sourceMapContents = [];
       if (!session.runtime.sourceMapUrls) session.runtime.sourceMapUrls = [];
 
       const alreadyScanned = new Set(session.runtime.bundleArtifacts.map(a => a && a.source).filter(Boolean));
       session.runtime.fetchedScripts.forEach(s => { if (s && s.source) alreadyScanned.add(s.source); });
 
-      const firstPartyUrls = scripts
+      const queue = scripts
         .filter(u => typeof u === 'string' && u.startsWith(pageOrigin) && !alreadyScanned.has(u))
         .slice(0, Math.max(0, 20 - session.runtime.bundleArtifacts.length));
 
-      if (firstPartyUrls.length === 0) return;
+      if (queue.length === 0) return;
 
-      for (const scriptUrl of firstPartyUrls) {
+      let lazyQueuedCount = 0;
+      const MAX_LAZY_CHUNKS = 6;
+
+      for (let qi = 0; qi < queue.length && session.runtime.bundleArtifacts.length < 20; qi++) {
+        const scriptUrl = queue[qi];
+        if (alreadyScanned.has(scriptUrl)) continue;
+        alreadyScanned.add(scriptUrl);
         try {
           const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
           const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
@@ -283,6 +332,17 @@ export class MessageRouter {
           // Scan full text up to 2MB in transient memory so giant chunks never hide deep routes/banners
           const artifact = BundleStreamScanner.scanChunk(scriptUrl, fullText.slice(0, 2000000));
           session.runtime.bundleArtifacts.push(artifact);
+
+          // Enqueue explicit same-origin lazy import() chunks declared inside this bundle
+          if (Array.isArray(artifact.lazyChunks) && lazyQueuedCount < MAX_LAZY_CHUNKS) {
+            const lazyUrls = MessageRouter.resolveLazyChunkUrls(artifact.lazyChunks, scriptUrl, pageOrigin);
+            for (const lu of lazyUrls) {
+              if (!alreadyScanned.has(lu) && !queue.includes(lu) && lazyQueuedCount < MAX_LAZY_CHUNKS && queue.length < 20) {
+                queue.push(lu);
+                lazyQueuedCount++;
+              }
+            }
+          }
 
           if (session.runtime.fetchedScripts.length < 10) {
             session.runtime.fetchedScripts.push({
@@ -311,10 +371,26 @@ export class MessageRouter {
                     if (parsedMap && Array.isArray(parsedMap.sources)) {
                       session.runtime.sourceMapUrls.push(mapUrl);
                       const existingSet = new Set(session.runtime.sourceMapSources);
-                      parsedMap.sources.forEach(src => {
+                      const seenSrcContents = new Set((session.runtime.sourceMapContents || []).map(c => c && c.source));
+                      parsedMap.sources.forEach((src, sIdx) => {
                         if (typeof src === 'string' && !existingSet.has(src)) {
                           existingSet.add(src);
                           session.runtime.sourceMapSources.push(src);
+                        }
+                        if (
+                          Array.isArray(parsedMap.sourcesContent) &&
+                          typeof parsedMap.sourcesContent[sIdx] === 'string' &&
+                          typeof src === 'string' &&
+                          !src.includes('node_modules') &&
+                          session.runtime.sourceMapContents.length < 10 &&
+                          !seenSrcContents.has(src)
+                        ) {
+                          seenSrcContents.add(src);
+                          session.runtime.sourceMapContents.push({
+                            source: src,
+                            code: parsedMap.sourcesContent[sIdx].slice(0, 120000),
+                            mapUrl
+                          });
                         }
                       });
                     }

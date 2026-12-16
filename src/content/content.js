@@ -350,6 +350,11 @@
       if (document.querySelector('[v-html]')) templateSinks.push({ framework: 'Vue', sink: 'v-html', source: 'DOM element' });
       if (document.querySelector('[ng-bind-html]')) templateSinks.push({ framework: 'AngularJS', sink: 'ng-bind-html', source: 'DOM element' });
       runtimeState.domMetrics.templateSinks = templateSinks;
+
+      // Capture bounded Main-Document rendered HTML snapshot (mitigates MV3 webRequest response-body absence)
+      if (document.documentElement && typeof document.documentElement.outerHTML === 'string') {
+        runtimeState.documentHtml = document.documentElement.outerHTML.slice(0, 150000);
+      }
     } catch {}
   }
 

@@ -28,6 +28,9 @@ export class TemplateEngine {
     if (sessionSnapshot.url) urls.push(sessionSnapshot.url);
 
     const bodies = [];
+    if (typeof runtime.documentHtml === 'string' && runtime.documentHtml.length > 0) {
+      bodies.push(runtime.documentHtml.slice(0, 150000));
+    }
     if (Array.isArray(runtime.hydrationStates)) {
       runtime.hydrationStates.forEach(h => {
         if (h && h.rawText) bodies.push(String(h.rawText).slice(0, 60000));
@@ -36,6 +39,14 @@ export class TemplateEngine {
     }
 
     const statuses = new Set();
+    for (const api of (Array.isArray(runtime.apis) ? runtime.apis : [])) {
+      if (!api) continue;
+      if (api.url) urls.push(api.url);
+      if (typeof api.status === 'number') statuses.add(api.status);
+      if (typeof api.response === 'string' && api.response.length > 0) {
+        bodies.push(api.response.slice(0, 120000));
+      }
+    }
     for (const req of requests) {
       if (!req) continue;
       if (req.url) urls.push(req.url);
@@ -46,7 +57,7 @@ export class TemplateEngine {
         }
       }
       if (typeof req.responseBody === 'string' && req.responseBody.length > 0) {
-        bodies.push(req.responseBody.slice(0, 60000));
+        bodies.push(req.responseBody.slice(0, 120000));
       }
     }
 
@@ -56,6 +67,9 @@ export class TemplateEngine {
     }
     if (Array.isArray(runtime.fetchedScripts)) {
       runtime.fetchedScripts.forEach(fs => { if (fs && typeof fs.code === 'string') scripts.push(fs.code.slice(0, 40000)); });
+    }
+    if (Array.isArray(runtime.sourceMapContents)) {
+      runtime.sourceMapContents.forEach(smc => { if (smc && typeof smc.code === 'string') scripts.push(smc.code.slice(0, 40000)); });
     }
 
     const cookieLines = (rawCookies || []).map(c => {

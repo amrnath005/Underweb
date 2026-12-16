@@ -59,6 +59,14 @@ export class StorageManager {
    * Retrieve all saved sessions.
    * @returns {Promise<Array<object>>}
    */
+  static unwrapSnapshot(record) {
+    if (!record || typeof record !== 'object') return record;
+    if (record.snapshot && typeof record.snapshot === 'object') {
+      return { ...record.snapshot, id: record.id ?? record.snapshot.id };
+    }
+    return record;
+  }
+
   static async getAllSessions() {
     try {
       const db = await this.openDb();

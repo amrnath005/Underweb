@@ -42,6 +42,7 @@ export class OriginReconAggregator {
     nextRt.websockets = this._mergeUniqueObjects(prevRt.websockets, nextRt.websockets, w => w.url || '', 40);
     nextRt.sourceMapUrls = this._mergeUniquePrimitives(prevRt.sourceMapUrls, nextRt.sourceMapUrls, 40);
     nextRt.sourceMapSources = this._mergeUniquePrimitives(prevRt.sourceMapSources, nextRt.sourceMapSources, 400);
+    nextRt.sourceMapContents = this._mergeUniqueObjects(prevRt.sourceMapContents, nextRt.sourceMapContents, s => s.source || '', 10);
     nextRt.cspViolations = this._mergeUniqueObjects(prevRt.cspViolations, nextRt.cspViolations, v => `${v.violatedDirective}:${v.blockedURI}`, 30);
 
     if (Array.isArray(prevRt.bundleArtifacts)) {
