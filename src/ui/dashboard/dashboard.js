@@ -1554,6 +1554,39 @@ function renderSecurityTab(cookies) {
     }
   }
 
+  // 9h. Live Runtime Bugs, JS Crashes, Broken Assets & HTTP Failures
+  const runtimeBugsList = document.getElementById('runtimeBugsList');
+  const runtimeBugsBadge = document.getElementById('runtimeBugsBadge');
+  const rb = sec.runtimeBugs || { jsErrors: [], unhandledRejections: [], resourceErrors: [], consoleErrors: [], httpErrors: [], stats: {} };
+  const rbStats = rb.stats || {};
+  const rbTotal = rbStats.totalBugs || 0;
+  if (runtimeBugsBadge) {
+    const label = `${rbTotal} Bug${rbTotal === 1 ? '' : 's'}${(rbStats.http404Count || 0) > 0 ? ` · ${rbStats.http404Count} 404` : ''}`;
+    runtimeBugsBadge.textContent = label;
+    runtimeBugsBadge.className = `badge ${rbTotal > 0 ? ((rbStats.http5xxCount || 0) > 0 || (rbStats.danglingThirdPartyScriptCount || 0) > 0 ? 'badge-rose' : 'badge-amber') : 'badge-emerald'}`;
+  }
+  if (runtimeBugsList) {
+    const rows = [];
+    (rb.httpErrors || []).slice(0, 6).forEach(e => {
+      rows.push(`<div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px;"><span class="badge ${e.status >= 500 ? 'badge-rose' : 'badge-amber'}">HTTP ${escapeHtml(e.status)}</span> <strong style="font-size:11px;">${escapeHtml(e.method)}</strong> <code>${escapeHtml(e.url)}</code>${e.snippet ? `<div style="margin-top:3px; color:var(--text-muted); font-size:10.5px;">${escapeHtml(e.snippet.slice(0, 120))}</div>` : ''}</div>`);
+    });
+    (rb.jsErrors || []).slice(0, 6).forEach(e => {
+      rows.push(`<div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px;"><span class="badge badge-rose">JS CRASH</span> <strong>${escapeHtml(e.name || 'Error')}:</strong> ${escapeHtml(e.message || '')} <code style="margin-left:4px; color:var(--text-muted);">${escapeHtml(e.filename || 'inline')}:${escapeHtml(e.lineno || 0)}:${escapeHtml(e.colno || 0)}</code></div>`);
+    });
+    (rb.unhandledRejections || []).slice(0, 4).forEach(e => {
+      rows.push(`<div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px;"><span class="badge badge-amber">PROMISE</span> ${escapeHtml(e.message || 'Unhandled rejection')}</div>`);
+    });
+    (rb.resourceErrors || []).slice(0, 5).forEach(e => {
+      rows.push(`<div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px;"><span class="badge ${e.tag === 'script' && e.isThirdParty ? 'badge-rose' : 'badge-slate'}">${e.isThirdParty ? '3P ' : ''}&lt;${escapeHtml(e.tag || 'asset')}&gt; FAIL</span> <code>${escapeHtml(e.url || '')}</code></div>`);
+    });
+    (rb.consoleErrors || []).slice(0, 4).forEach(e => {
+      rows.push(`<div style="margin-bottom:6px; padding:6px 8px; background:var(--bg-muted); border-radius:4px;"><span class="badge badge-slate">CONSOLE</span> ${escapeHtml(String(e.message || '').slice(0, 160))}</div>`);
+    });
+    runtimeBugsList.innerHTML = rows.length > 0
+      ? rows.join('')
+      : 'No uncaught JS crashes, unhandled rejections, broken scripts, or server 5xx errors observed on this page.';
+  }
+
   // 10. Findings List & Click-to-Inspect
   const findingsList = document.getElementById('securityFindingsList');
   if (findingsList) {
@@ -2549,21 +2582,32 @@ function showFindingModal(f) {
 
       ${f.blueprint ? `
         <div>
-          <div class="finding-field-label">How Attackers Abuse This Weakness</div>
+          <div class="finding-field-label" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>How Attackers Abuse This Weakness</span>
+            ${f.blueprint.priorityOrder ? `<span class="badge ${f.severity === 'CRITICAL' ? 'badge-rose' : (f.severity === 'HIGH' ? 'badge-amber' : 'badge-slate')}" style="font-size:10px;">${escapeHtml(f.blueprint.priorityOrder)}</span>` : ''}
+          </div>
           <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.45; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); padding: 10px; border-radius: 4px;">
             ${escapeHtml(f.blueprint.howHackersAbuse)}
           </div>
         </div>
         <div>
-          <div class="finding-field-label">Exact Solution / Copy-Paste Fix</div>
-          <pre style="margin: 0; font-size: 11px; font-family: monospace; background: var(--bg-muted); padding: 10px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap;">${escapeHtml(f.blueprint.exactFix)}</pre>
+          <div class="finding-field-label" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Exact Solution / Copy-Paste Fix${f.blueprint.stackHint && f.blueprint.stackHint !== 'generic' ? ` (${escapeHtml(f.blueprint.stackHint)})` : ''}</span>
+            <button type="button" class="btn btn-outline btn-sm btn-copy-finding-fix" style="font-size:10px; padding:2px 8px;">Copy Fix</button>
+          </div>
+          <pre class="finding-fix-code" style="margin: 0; font-size: 11px; font-family: monospace; background: var(--bg-muted); padding: 10px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap;">${escapeHtml(f.blueprint.exactFix)}</pre>
         </div>
+        ${f.blueprint.verifyFix ? `
+          <div style="font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; background: rgba(16, 185, 129, 0.07); border: 1px solid rgba(16, 185, 129, 0.25); padding: 8px 10px; border-radius: 4px;">
+            <strong style="color: #10b981;">Verify Fix:</strong> ${escapeHtml(f.blueprint.verifyFix)}
+          </div>
+        ` : ''}
       ` : ''}
 
       ${f.fieldGuide ? `
         <div style="background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.3); padding: 10px; border-radius: 6px; font-size: 12px; line-height: 1.5;">
           <strong style="color: #6366f1;">Security Field Guide — ${escapeHtml(f.fieldGuide.topic)}</strong>
-          ${f.line > 1 ? ` <span class="badge badge-slate" style="font-size:10px;">Line ${f.line}:${f.column || 1}</span>` : ''}
+          ${f.line > 1 ? ` <span class="badge badge-slate" style="font-size:10px;">Line ${escapeHtml(f.line)}:${escapeHtml(f.column || 1)}</span>` : ''}
           <div style="margin-top:4px;"><strong>Mechanism:</strong> ${escapeHtml(f.fieldGuide.mechanism)}</div>
           <div style="margin-top:4px;"><strong>Authorized Check:</strong> <code>${escapeHtml(f.fieldGuide.authorizedVerification)}</code></div>
           <div style="margin-top:4px; font-size:11px; color:var(--text-secondary);"><strong>DevTools / Ref:</strong> ${escapeHtml(f.fieldGuide.devToolsCheck)} (${escapeHtml(f.fieldGuide.reference)})</div>
@@ -2574,7 +2618,7 @@ function showFindingModal(f) {
         <div>
           <div class="finding-field-label">Recommended Remediation</div>
           <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5; background: rgba(16, 185, 129, 0.08); border-left: 3px solid #10b981; padding: 10px; border-radius: 4px;">
-            ${f.remediation}
+            ${escapeHtml(f.remediation)}
           </div>
         </div>
       ` : ''}
@@ -2583,12 +2627,24 @@ function showFindingModal(f) {
         <div>
           <div class="finding-field-label">Limitations of Passive Observation</div>
           <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.4; background: rgba(148, 163, 184, 0.1); border-left: 3px solid #64748b; padding: 8px 10px; border-radius: 4px; font-style: italic;">
-            ${f.limitations}
+            ${escapeHtml(f.limitations)}
           </div>
         </div>
       ` : ''}
     </div>
   `;
+
+  const copyFixBtn = body.querySelector('.btn-copy-finding-fix');
+  if (copyFixBtn) {
+    copyFixBtn.addEventListener('click', () => {
+      const code = body.querySelector('.finding-fix-code')?.textContent || '';
+      if (!code) return;
+      navigator.clipboard?.writeText(code).then(() => {
+        copyFixBtn.textContent = 'Copied!';
+        setTimeout(() => { copyFixBtn.textContent = 'Copy Fix'; }, 1400);
+      }).catch(() => {});
+    });
+  }
 
   modal.classList.add('active');
 }
@@ -2786,7 +2842,7 @@ function exportMarkdown() {
   const md = `# Underweb Executive Security & Architecture Report: ${currentSession.primaryDomain || 'Website'}
 Generated: ${new Date().toISOString()}
 Target URL: ${currentSession.url}
-Security Posture: **Grade ${rep.grade || 'N/A'} (${rep.score !== null ? `${rep.score}/100` : rep.assessmentState})** | Compliance: **${rep.compliance?.compliancePercent ?? 0}%** | Blast Radius: **${rep.blastRadius?.riskTier || 'N/A'}**
+Security Posture: **Grade ${rep.grade || 'N/A'} (${rep.score !== null ? `${rep.score}/100` : rep.assessmentState})** | Compliance: **${rep.compliance?.compliancePercent ?? 0}%** | Blast Radius: **${rep.blastRadius?.riskTier || 'N/A'}** | Live Bugs: **${rep.runtimeBugs?.stats?.totalBugs || 0}**
 
 ## 1. Veteran Attacker Risk Chains (How Weaknesses Connect & How to Fix)
 ${chains.length ? chains.map(c => `### [${c.severity}] ${c.title}
@@ -2797,18 +2853,21 @@ ${chains.length ? chains.map(c => `### [${c.severity}] ${c.title}
 ## 2. Cloud BaaS & Exposed Backends
 ${baas.length ? baas.map(b => `- **${b.provider}**: \`${b.endpoint}\` (Lock Check: ${b.lockCheck})`).join('\n') : '- No Cloud BaaS endpoints (Supabase, Firebase, Convex, Clerk, Auth0) observed.'}
 
-## 3. Prioritized Security Findings (${findings.length})
-${findings.length ? findings.slice(0, 25).map(f => {
+## 3. Prioritized Security Findings & Runtime Bugs (${findings.length})
+${findings.length ? findings.slice(0, 35).map(f => {
   const pe = f.plainEnglish || {};
   const bp = f.blueprint || {};
+  const loc = f.line > 1 ? ` (Line ${f.line}:${f.column || 1})` : '';
   return `### [${f.severity}] ${f.title} ${f.cwe ? `(${f.cwe})` : ''}
-- **Weak Spot:** \`${bp.weakSection || f.affectedUrl || '-'}\`
+- **Weak Spot:** \`${bp.weakSection || f.affectedUrl || '-'}\`${loc}
+- **Priority:** ${bp.priorityOrder || f.severity}
 - **Simple Explanation:** ${pe.whatIsOpen || f.explanation || ''}
 - **How Hackers Use It:** ${bp.howHackersAbuse || pe.hackerAngle || ''}
 - **Exact Fix:**
 \`\`\`${bp.fixLanguage || ''}
 ${bp.exactFix || f.remediation || ''}
-\`\`\``;
+\`\`\`
+- **Verify Fix:** ${bp.verifyFix || 'Reload and re-scan in Underweb to confirm the finding is resolved.'}`;
 }).join('\n\n') : '- No security findings detected yet (reload target tab if HTTP headers were not captured).'}
 
 ## 4. Network Footprint

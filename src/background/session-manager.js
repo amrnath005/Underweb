@@ -66,7 +66,11 @@ export class TabSession {
         cookies: []
       },
       permissions: {},
-      domMetrics: {}
+      domMetrics: {},
+      jsErrors: [],
+      unhandledRejections: [],
+      resourceErrors: [],
+      consoleErrors: []
     };
 
     // Security Audit Records
@@ -232,6 +236,10 @@ export class TabSession {
           }))
         : [],
       documentHtml: typeof rt.documentHtml === 'string' ? rt.documentHtml.slice(0, 16000) : '',
+      jsErrors: Array.isArray(rt.jsErrors) ? rt.jsErrors.slice(-20) : [],
+      unhandledRejections: Array.isArray(rt.unhandledRejections) ? rt.unhandledRejections.slice(-20) : [],
+      resourceErrors: Array.isArray(rt.resourceErrors) ? rt.resourceErrors.slice(-20) : [],
+      consoleErrors: Array.isArray(rt.consoleErrors) ? rt.consoleErrors.slice(-20) : [],
       apis: Array.isArray(rt.apis)
         ? rt.apis.slice(-30).map(a => ({
             ...a,

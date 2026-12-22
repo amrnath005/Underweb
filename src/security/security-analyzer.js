@@ -65,6 +65,7 @@ import { CrossChunkLinker } from './cross-chunk-linker.js';
 import { BountyTriageFilter } from './bounty-triage-filter.js';
 import { ScopeManager } from './scope-manager.js';
 import { RemediationBlueprint } from './remediation-blueprint.js';
+import { RuntimeBugAnalyzer } from './runtime-bug-analyzer.js';
 import { FindingModel } from './finding-model.js';
 
 export const SECURITY_STATES = {
@@ -978,6 +979,22 @@ export class SecurityAnalyzer {
     const secListIntel = ReconIntelligencePack.classifySecListArtifacts(sessionSnapshot, customSecListWords);
 
     // -------------------------------------------------------------
+    // CATEGORY 42: Live Runtime Bugs, Crashes, Broken Assets & HTTP Errors
+    // -------------------------------------------------------------
+    const runtimeBugReport = RuntimeBugAnalyzer.analyze(sessionSnapshot);
+    if (Array.isArray(runtimeBugReport.findings)) {
+      runtimeBugReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: !f.affectedUrl || f.id !== 'RUNTIME_DANGLING_THIRD_PARTY_SCRIPT',
+          scoreDeduction: f.id === 'HTTP_SERVER_5XX_ERROR' ? 3 : (f.id === 'RUNTIME_DANGLING_THIRD_PARTY_SCRIPT' ? 4 : 0),
+          scoreExplanation: `Runtime / HTTP diagnostics: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
     // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
     // -------------------------------------------------------------
     const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
@@ -1100,8 +1117,8 @@ export class SecurityAnalyzer {
         partyScope: f.partyScope || (f.isFirstParty ? 'FIRST_PARTY' : 'THIRD_PARTY'),
         line: f.line || f.startLine || 1,
         column: f.column || f.startColumn || 1,
-        blueprint: RemediationBlueprint.build({ ...f, id, severity: sev, explanation, remediation }),
-        plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, explanation, remediation }),
+        blueprint: RemediationBlueprint.build({ ...f, id, category: f.category, cwe: f.cwe, severity: sev, explanation, remediation, line: f.line || f.startLine || 1, column: f.column || f.startColumn || 1, affectedUrl: f.affectedUrl || mainUrl }, { detectedTechs }),
+        plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, cwe: f.cwe, explanation, remediation }),
         fieldGuide: ReconIntelligencePack.lookupFieldGuide({ ...f, id, category: f.category, cwe: f.cwe, affectedUrl: f.affectedUrl || mainUrl })
       };
       normalizedItem.bountyTriage = BountyTriageFilter.classifyFinding(normalizedItem);
@@ -1204,6 +1221,7 @@ export class SecurityAnalyzer {
       scopeAudit,
       bountyTriageStats,
       cspViolations: Array.isArray(runtime.cspViolations) ? runtime.cspViolations : [],
+      runtimeBugs: runtimeBugReport,
       bundleArtifactsCount: Array.isArray(runtime.bundleArtifacts) ? runtime.bundleArtifacts.length : 0,
       endpoints: endpointReport.endpoints,
       endpointStats: endpointReport.stats,
@@ -1325,6 +1343,10 @@ export class SecurityAnalyzer {
       cliHandoff: { domain: '-', urlsTxt: '', routesTxt: '', nucleiCmd: '', semgrepCmd: '', curlAuditCmd: '', stats: { urlsCount: 0, routesCount: 0 } },
       localLabBenchmark: { isLocalhost: false, appType: 'GENERIC_LOCALHOST', appLabel: 'Not Assessed', detectedCount: 0, totalChecks: 0, detectionRatePercent: 0, challenges: [] },
       cspViolations: [],
+      runtimeBugs: {
+        jsErrors: [], unhandledRejections: [], resourceErrors: [], consoleErrors: [], httpErrors: [], findings: [],
+        stats: { totalBugs: 0, jsErrorCount: 0, rejectionCount: 0, brokenResourceCount: 0, danglingThirdPartyScriptCount: 0, consoleErrorCount: 0, consoleSensitiveCount: 0, http5xxCount: 0, http404Count: 0, httpAuthCount: 0, http429Count: 0, corsFailureCount: 0 }
+      },
       bundleArtifactsCount: 0,
       veteranChains: [],
       hardeningPack: { platform: 'Nginx', filename: 'underweb-security-headers.conf', language: 'nginx', missingControls: [], content: '' },

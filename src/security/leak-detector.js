@@ -8,10 +8,32 @@ export const LEAK_CATEGORIES = {
   SQL_ERROR: 'SQL_ERROR',
   HARDCODED_CREDENTIAL: 'HARDCODED_CREDENTIAL',
   CLOUD_API_TOKEN: 'CLOUD_API_TOKEN',
+  INTERNAL_EXPOSURE: 'INTERNAL_EXPOSURE',
   SENSITIVE_DATA_PII: 'SENSITIVE_DATA_PII'
 };
 
+const PLACEHOLDER_VALUE_RE = /^(?:your[_-]|replace[_-]|insert[_-]|example|sample|placeholder|changeme|dummy|mock|fake|test[_-]|todo|xxxx|0000|1234|abcdef|null|undefined|true|false|process\.env|import\.meta|window\.|https?:\/\/)/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export class LeakDetector {
+  /**
+   * Compute 1-based line and column offsets for a match index inside text.
+   * @param {string} text
+   * @param {number} index
+   * @returns {{ line: number, column: number }}
+   */
+  static getLineColumn(text, index) {
+    if (typeof text !== 'string' || !Number.isFinite(index) || index <= 0) {
+      return { line: 1, column: 1 };
+    }
+    const slice = text.slice(0, index);
+    const lines = slice.split('\n');
+    return {
+      line: lines.length,
+      column: (lines[lines.length - 1] || '').length + 1
+    };
+  }
+
   /**
    * Calculate Shannon Entropy of a string to measure character randomness.
    * Helps differentiate real high-entropy keys/passwords from UI placeholder labels.
@@ -83,6 +105,16 @@ export class LeakDetector {
     }
     if (trimmed.startsWith('AC') && trimmed.length === 34) {
       return 'AC••••••••' + trimmed.slice(-4);
+    }
+    if (/^Bearer\s+/i.test(trimmed)) {
+      const tok = trimmed.replace(/^Bearer\s+/i, '');
+      return `Bearer ${tok.slice(0, 6)}••••••••${tok.slice(-4)}`;
+    }
+    if (/^https:\/\/hooks\.slack\.com\/services\//i.test(trimmed)) {
+      return 'https://hooks.slack.com/services/••••••••' + trimmed.slice(-4);
+    }
+    if (/^https:\/\/discord(?:app)?\.com\/api\/webhooks\//i.test(trimmed)) {
+      return 'https://discord.com/api/webhooks/••••••••' + trimmed.slice(-4);
     }
 
     // Long API tokens (keep first 6 and last 4, mask middle)
@@ -246,6 +278,38 @@ export class LeakDetector {
           source: `SourceMap Source (${smc.source || 'src'})`,
           url: smc.mapUrl || session.url,
           content: smc.code
+        });
+      }
+    }
+
+    // Runtime JS errors, rejections, and console.error payloads (may echo keys/URIs)
+    const jsErrors = Array.isArray(session.runtime?.jsErrors) ? session.runtime.jsErrors : [];
+    for (const err of jsErrors) {
+      if (err && (err.message || err.stack)) {
+        inspectionTargets.push({
+          source: 'Runtime JS Exception',
+          url: err.filename || session.url,
+          content: `${err.message || ''}\n${err.stack || ''}`
+        });
+      }
+    }
+    const rejections = Array.isArray(session.runtime?.unhandledRejections) ? session.runtime.unhandledRejections : [];
+    for (const rej of rejections) {
+      if (rej && (rej.message || rej.stack)) {
+        inspectionTargets.push({
+          source: 'Unhandled Promise Rejection',
+          url: rej.pageUrl || session.url,
+          content: `${rej.message || ''}\n${rej.stack || ''}`
+        });
+      }
+    }
+    const consoleErrs = Array.isArray(session.runtime?.consoleErrors) ? session.runtime.consoleErrors : [];
+    for (const ce of consoleErrs) {
+      if (ce && ce.message) {
+        inspectionTargets.push({
+          source: 'Browser console.error',
+          url: ce.pageUrl || session.url,
+          content: String(ce.message)
         });
       }
     }
@@ -453,10 +517,161 @@ export class LeakDetector {
         title: 'Discord Bot Token Leaked',
         regex: /\b([a-zA-Z0-9_\-]{24,26}\.[a-zA-Z0-9_\-]{6}\.[a-zA-Z0-9_\-]{27,38})\b/g,
         minEntropy: 3.5,
+        skipPrefix: 'eyJ',
         cwe: 'CWE-798',
         cvss: 8.2,
         severity: 'HIGH',
         provider: 'Discord'
+      },
+      {
+        id: 'LEAK_TOKEN_STRIPE_RESTRICTED_OR_WEBHOOK',
+        title: 'Stripe Restricted Key or Webhook Signing Secret Leaked',
+        regex: /\b((?:rk_live|whsec)_[0-9a-zA-Z]{24,99})\b/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 9.1,
+        severity: 'CRITICAL',
+        provider: 'Stripe'
+      },
+      {
+        id: 'LEAK_TOKEN_HUGGINGFACE',
+        title: 'Hugging Face API Token Leaked',
+        regex: /\b(hf_[A-Za-z0-9]{30,45})\b/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 8.2,
+        severity: 'HIGH',
+        provider: 'Hugging Face'
+      },
+      {
+        id: 'LEAK_TOKEN_GROQ',
+        title: 'Groq API Secret Key Leaked',
+        regex: /\b(gsk_[A-Za-z0-9]{40,70})\b/g,
+        minEntropy: 3.7,
+        cwe: 'CWE-798',
+        cvss: 8.2,
+        severity: 'HIGH',
+        provider: 'Groq'
+      },
+      {
+        id: 'LEAK_TOKEN_RESEND',
+        title: 'Resend Email API Key Leaked',
+        regex: /\b(re_[A-Za-z0-9_]{24,60})\b/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 8.0,
+        severity: 'HIGH',
+        provider: 'Resend'
+      },
+      {
+        id: 'LEAK_TOKEN_LINEAR',
+        title: 'Linear API Key Leaked',
+        regex: /\b(lin_api_[A-Za-z0-9]{32,50})\b/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 8.2,
+        severity: 'HIGH',
+        provider: 'Linear'
+      },
+      {
+        id: 'LEAK_TOKEN_PLANETSCALE',
+        title: 'PlanetScale Database Token Leaked',
+        regex: /\b(pscale_tkn_[A-Za-z0-9_.\-]{32,80})\b/g,
+        minEntropy: 3.6,
+        cwe: 'CWE-798',
+        cvss: 9.4,
+        severity: 'CRITICAL',
+        provider: 'PlanetScale'
+      },
+      {
+        id: 'LEAK_TOKEN_NPM',
+        title: 'npm Registry Automation Token Leaked',
+        regex: /\b(npm_[A-Za-z0-9]{36})\b/g,
+        minEntropy: 3.6,
+        cwe: 'CWE-798',
+        cvss: 9.0,
+        severity: 'CRITICAL',
+        provider: 'npm'
+      },
+      {
+        id: 'LEAK_TOKEN_PYPI',
+        title: 'PyPI Upload Token Leaked',
+        regex: /\b(pypi-[A-Za-z0-9_\-]{40,200})\b/g,
+        minEntropy: 3.6,
+        cwe: 'CWE-798',
+        cvss: 9.0,
+        severity: 'CRITICAL',
+        provider: 'PyPI'
+      },
+      {
+        id: 'LEAK_TOKEN_GITLAB_PAT',
+        title: 'GitLab Personal Access Token Leaked',
+        regex: /\b(glpat-[0-9A-Za-z_\-]{20,50})\b/g,
+        minEntropy: 3.4,
+        cwe: 'CWE-798',
+        cvss: 8.8,
+        severity: 'HIGH',
+        provider: 'GitLab'
+      },
+      {
+        id: 'LEAK_TOKEN_SHOPIFY',
+        title: 'Shopify Admin Access Token Leaked',
+        regex: /\b(shpat_[0-9a-fA-F]{32})\b/g,
+        minEntropy: 3.0,
+        cwe: 'CWE-798',
+        cvss: 9.0,
+        severity: 'CRITICAL',
+        provider: 'Shopify'
+      },
+      {
+        id: 'LEAK_TOKEN_SQUARE',
+        title: 'Square OAuth / API Secret Leaked',
+        regex: /\b(sq0csp-[0-9A-Za-z_\-]{43})\b/g,
+        minEntropy: 3.6,
+        cwe: 'CWE-798',
+        cvss: 9.1,
+        severity: 'CRITICAL',
+        provider: 'Square'
+      },
+      {
+        id: 'LEAK_TOKEN_MAILGUN',
+        title: 'Mailgun API Secret Key Leaked',
+        regex: /\b(key-[0-9a-f]{32})\b/g,
+        minEntropy: 3.0,
+        cwe: 'CWE-798',
+        cvss: 8.0,
+        severity: 'HIGH',
+        provider: 'Mailgun'
+      },
+      {
+        id: 'LEAK_WEBHOOK_SLACK',
+        title: 'Hardcoded Slack Incoming Webhook URL Exposed',
+        regex: /(https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{8,}\/B[A-Z0-9]{8,}\/[A-Za-z0-9]{20,})/g,
+        minEntropy: 3.2,
+        cwe: 'CWE-798',
+        cvss: 7.5,
+        severity: 'HIGH',
+        provider: 'Slack Webhook'
+      },
+      {
+        id: 'LEAK_WEBHOOK_DISCORD',
+        title: 'Hardcoded Discord Webhook URL Exposed',
+        regex: /(https:\/\/discord(?:app)?\.com\/api\/webhooks\/\d{15,22}\/[A-Za-z0-9_\-]{50,80})/g,
+        minEntropy: 3.4,
+        cwe: 'CWE-798',
+        cvss: 7.5,
+        severity: 'HIGH',
+        provider: 'Discord Webhook'
+      },
+      {
+        id: 'LEAK_TOKEN_HARDCODED_BEARER_JWT',
+        title: 'Hardcoded Bearer JWT Embedded in Client Code or Response',
+        regex: /(Bearer\s+eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})/g,
+        minEntropy: 3.5,
+        cwe: 'CWE-798',
+        cvss: 8.2,
+        severity: 'HIGH',
+        provider: 'Hardcoded Bearer JWT'
       }
     ];
 
@@ -550,11 +765,15 @@ export class LeakDetector {
         let match;
         while ((match = rule.regex.exec(content)) !== null) {
           const raw = match[1];
+          if (rule.skipPrefix && raw.startsWith(rule.skipPrefix)) {
+            continue;
+          }
           const entropy = this.calculateEntropy(raw);
           // Entropy filter eliminates dummy/placeholder strings like 'AKIAAAAAAAAAAAAAAAAA'
           if (rule.minEntropy && entropy < rule.minEntropy) {
             continue;
           }
+          const loc = this.getLineColumn(content, match.index);
 
           addLeak({
             id: `${rule.id}_${Math.random().toString(36).substring(2, 7)}`,
@@ -567,9 +786,11 @@ export class LeakDetector {
             cweName: 'Use of Hard-coded Credentials',
             affectedUrl: target.url,
             evidenceSource: target.source,
+            line: loc.line,
+            column: loc.column,
             rawSecret: raw,
             maskedValue: this.maskSecret(raw, 'token'),
-            explanation: `Detected active ${rule.provider} secret token in ${target.source} (Entropy: ${entropy.toFixed(2)} bits/char).`,
+            explanation: `Detected active ${rule.provider} secret token in ${target.source} at line ${loc.line}:${loc.column} (Entropy: ${entropy.toFixed(2)} bits/char).`,
             impact: rule.provider === 'Stripe'
               ? 'Exposing a Stripe live secret key grants full access to customer charges, refund processing, and sensitive payment records.'
               : `Adversaries can utilize this token to make unauthorized API calls against ${rule.provider}, incur runaway billing charges, or exfiltrate private data.`,
@@ -587,6 +808,7 @@ export class LeakDetector {
         const entropy = this.calculateEntropy(rawPass);
         // Exclude dummy passwords like "password", "********", "12345678"
         if (entropy >= 2.8 && !/^(password|secret|changeme|test|123456)/i.test(rawPass)) {
+          const loc = this.getLineColumn(content, passMatch.index);
           addLeak({
             id: `LEAK_JSON_PASSWORD_${Math.random().toString(36).substring(2, 7)}`,
             ruleId: 'LEAK_JSON_PASSWORD',
@@ -598,11 +820,110 @@ export class LeakDetector {
             cweName: 'Use of Hard-coded Credentials',
             affectedUrl: target.url,
             evidenceSource: target.source,
+            line: loc.line,
+            column: loc.column,
             rawSecret: rawPass,
             maskedValue: this.maskSecret(rawPass, 'password'),
-            explanation: `Found explicit password field populated in JSON data payload inside ${target.source}.`,
+            explanation: `Found explicit password field populated in JSON data payload inside ${target.source} at line ${loc.line}:${loc.column}.`,
             impact: 'Cleartext passwords exposed in client-facing JSON responses can be extracted by any user or intercepted across the network to compromise user or system accounts.',
             remediation: 'Sanitize server responses to never return raw password fields or hashes in API outputs.'
+          });
+        }
+      }
+
+      // 6. Generic High-Entropy Assigned Secrets (catches unknown/custom vendor API keys)
+      const GENERIC_SECRET_REGEX = /\b(api_?key|client_?secret|auth_?token|access_?token|private_?token|signing_?secret|webhook_?secret|jwt_?secret|encryption_?key|secret_?key)["']?\s*[:=]\s*["']([A-Za-z0-9_+/=-]{20,120})["']/gi;
+      let genMatch;
+      while ((genMatch = GENERIC_SECRET_REGEX.exec(content)) !== null) {
+        const keyName = genMatch[1];
+        const candidate = genMatch[2];
+        if (PLACEHOLDER_VALUE_RE.test(candidate) || UUID_RE.test(candidate)) continue;
+        // Skip values already matched by known provider prefixes
+        if (/^(?:sk_live_|rk_live_|whsec_|ghp_|github_pat_|AIza|AKIA|hf_|gsk_|re_|lin_api_|pscale_tkn_|npm_|pypi-|glpat-|shpat_|sq0csp-|SG\.)/.test(candidate)) continue;
+        // Skip likely CSS/hash/snake_case identifier strings (must contain mixed char classes)
+        const charClasses = [/[a-z]/, /[A-Z]/, /\d/, /[_+/=-]/].filter(re => re.test(candidate)).length;
+        const entropy = this.calculateEntropy(candidate);
+        if (entropy >= 3.9 && charClasses >= 3) {
+          const loc = this.getLineColumn(content, genMatch.index);
+          addLeak({
+            id: `LEAK_HIGH_ENTROPY_SECRET_${Math.random().toString(36).substring(2, 7)}`,
+            ruleId: 'LEAK_HIGH_ENTROPY_SECRET',
+            category: LEAK_CATEGORIES.HARDCODED_CREDENTIAL,
+            title: `High-Entropy Secret Assigned to "${keyName}"`,
+            severity: 'HIGH',
+            cvss: 8.1,
+            cwe: 'CWE-798',
+            cweName: 'Use of Hard-coded Credentials',
+            affectedUrl: target.url,
+            evidenceSource: target.source,
+            line: loc.line,
+            column: loc.column,
+            rawSecret: candidate,
+            maskedValue: `${keyName} = ${this.maskSecret(candidate, 'token')}`,
+            explanation: `Found a high-entropy secret-like string (Entropy: ${entropy.toFixed(2)} bits/char) assigned to "${keyName}" in ${target.source} at line ${loc.line}:${loc.column}.`,
+            impact: 'If this credential is a live private API key, signing secret, or encryption key, anyone inspecting page source or API responses can impersonate the app or forge signed tokens.',
+            remediation: `Verify whether "${keyName}" is a secret; if live, rotate it immediately and move it into server-side environment variables only.`
+          });
+        }
+      }
+
+      // 7. Debug Mode & Framework Exception Artifacts (CWE-489 / CWE-209)
+      const DEBUG_PATTERNS = [
+        { id: 'LEAK_DEBUG_MODE_ENABLED', title: 'Production Debug Mode Flag Enabled', regex: /\b(NODE_ENV\s*[:=]\s*["']?development["']?|APP_DEBUG\s*[:=]\s*["']?true["']?|DJANGO_DEBUG\s*[:=]\s*["']?true["']?|"debug"\s*:\s*true)\b/gi, severity: 'MEDIUM', cvss: 5.3, cwe: 'CWE-489' },
+        { id: 'LEAK_FRAMEWORK_DEBUG_PAGE', title: 'Verbose Framework Exception / Debugger Output Exposed', regex: /(Werkzeug Debugger|Interactive Debugger\s+in\s+your\s+browser|Laravel\\Ignition|Whoops! There was an error\.|ActionController::[A-Za-z]+Error|PrismaClientKnownRequestError|SequelizeDatabaseError|MongoServerError:)/gi, severity: 'HIGH', cvss: 6.5, cwe: 'CWE-209' }
+      ];
+      for (const dbg of DEBUG_PATTERNS) {
+        dbg.regex.lastIndex = 0;
+        const dm = dbg.regex.exec(content);
+        if (dm) {
+          const loc = this.getLineColumn(content, dm.index);
+          addLeak({
+            id: `${dbg.id}_${Math.random().toString(36).substring(2, 7)}`,
+            ruleId: dbg.id,
+            category: LEAK_CATEGORIES.INTERNAL_EXPOSURE,
+            title: dbg.title,
+            severity: dbg.severity,
+            cvss: dbg.cvss,
+            cwe: dbg.cwe,
+            cweName: dbg.cwe === 'CWE-489' ? 'Active Debug Code' : 'Error Message Containing Sensitive Information',
+            affectedUrl: target.url,
+            evidenceSource: target.source,
+            line: loc.line,
+            column: loc.column,
+            rawSecret: dm[1],
+            maskedValue: dm[1].slice(0, 70),
+            explanation: `Observed "${dm[1]}" in ${target.source} at line ${loc.line}:${loc.column}. Debug mode in production exposes internal internals and verbose error diagnostics.`,
+            impact: 'Active debug modes reveal source paths, environment hints, ORM queries, and sometimes interactive consoles that drastically lower attacker effort.',
+            remediation: 'Set NODE_ENV=production / APP_DEBUG=false / DEBUG=False in deployment configs and return generic error payloads to clients.'
+          });
+        }
+      }
+
+      // 8. Internal Private Network RFC1918 URLs in Client Artifacts (excluding loopback localhost dev sites)
+      if (!/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i.test(target.url || '') &&
+          !/^Network Request URL$/.test(target.source)) {
+        const PRIVATE_IP_URL_RE = /(https?:\/\/(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d{1,5})?(?:\/[^\s"'`<>)]*)?)/gi;
+        const pm = PRIVATE_IP_URL_RE.exec(content);
+        if (pm) {
+          const loc = this.getLineColumn(content, pm.index);
+          addLeak({
+            id: `LEAK_INTERNAL_RFC1918_URL_${Math.random().toString(36).substring(2, 7)}`,
+            ruleId: 'LEAK_INTERNAL_RFC1918_URL',
+            category: LEAK_CATEGORIES.INTERNAL_EXPOSURE,
+            title: 'Internal Private Network Address (RFC1918) Exposed in Public Artifact',
+            severity: 'LOW',
+            cvss: 3.7,
+            cwe: 'CWE-200',
+            cweName: 'Exposure of Sensitive Information',
+            affectedUrl: target.url,
+            evidenceSource: target.source,
+            line: loc.line,
+            column: loc.column,
+            rawSecret: pm[1],
+            maskedValue: pm[1].slice(0, 80),
+            explanation: `Publicly served ${target.source} references internal private IP endpoint "${pm[1]}" at line ${loc.line}:${loc.column}.`,
+            impact: 'Private network topology and internal service ports help attackers map internal infrastructure if combined with SSRF or VPN/container compromise.',
+            remediation: 'Replace hardcoded private IP URLs with environment-injected public API gateway hostnames and keep internal endpoints out of client bundles.'
           });
         }
       }

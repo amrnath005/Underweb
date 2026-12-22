@@ -158,6 +158,82 @@ export class SeniorChainReasoner {
       });
     }
 
+    // 6. Chain: Runtime Crash / HTTP 5xx + Stack Trace + Exposed Source Map -> Full Internal Architecture Map
+    const bugStats = (report.runtimeBugs && report.runtimeBugs.stats) || {};
+    const hasSourceMaps = Array.isArray(sessionSnapshot?.runtime?.sourceMapUrls) && sessionSnapshot.runtime.sourceMapUrls.length > 0;
+    if ((bugStats.http5xxCount > 0 || bugStats.jsErrorCount > 0 || hasStack) && (hasSourceMaps || hasStack)) {
+      chains.push({
+        id: 'CHAIN_ERROR_STACK_SOURCEMAP_RECON',
+        severity: (bugStats.http5xxCount > 0 && hasSourceMaps) ? 'HIGH' : 'MEDIUM',
+        title: 'Live Crashes / 5xx Errors + Stack Traces / Source Maps = Internal Code Blueprint Leak',
+        prerequisites: [
+          bugStats.http5xxCount > 0 ? `${bugStats.http5xxCount} HTTP 5xx server crash(es)` : null,
+          bugStats.jsErrorCount > 0 ? `${bugStats.jsErrorCount} uncaught client JS exception(s)` : null,
+          hasStack ? 'Verbose backend stack trace leaked in response' : null,
+          hasSourceMaps ? `${sessionSnapshot.runtime.sourceMapUrls.length} public .js.map source map(s)` : null
+        ].filter(Boolean),
+        howHackerExploits:
+          'Combining unminified source maps with live exception traces hands attackers exact internal filenames, function names, ORM queries, and error-handling paths without needing blind guesswork.',
+        simpleStory:
+          'Your site leaks both crash error details and readable source blueprints—making it super easy for outsiders to map how your app works under the hood.',
+        howToFix: [
+          'Disable verbose production stack traces and return generic error JSON with a requestId',
+          'Block public `.js.map` downloads on your CDN/server and upload maps privately to error tracking'
+        ]
+      });
+    }
+
+    // 7. Chain: Vulnerable Outdated Dependency + Weak/Missing CSP + Client Sink -> Gadget XSS Risk
+    const depCount = Array.isArray(report.dependencies) ? report.dependencies.length : 0;
+    const domFlowCount = (report.domXss && Array.isArray(report.domXss.flows)) ? report.domXss.flows.length : 0;
+    if (depCount > 0 && (hasWeakOrMissingCsp || domFlowCount > 0)) {
+      chains.push({
+        id: 'CHAIN_OUTDATED_DEP_WEAK_CSP_GADGET',
+        severity: 'HIGH',
+        title: 'Vulnerable JS Library + Weak CSP = Ready-Made Client Exploitation Surface',
+        prerequisites: [
+          `${depCount} known vulnerable client library version(s) detected`,
+          hasWeakOrMissingCsp ? 'Enforced strict CSP is missing or permits unsafe-inline/eval' : null,
+          domFlowCount > 0 ? `${domFlowCount} DOM taint flow(s) observed in client JS` : null
+        ].filter(Boolean),
+        howHackerExploits:
+          'Outdated libraries (such as prototype pollution or sanitizer-bypass versions) provide well-known gadgets. Without a strict nonce-based CSP, any DOM input reaching a sink turns into reliable script execution.',
+        simpleStory:
+          'An old library with a known bug is loaded while the browser’s script guard is weak—attackers don’t even have to invent a new bug.',
+        howToFix: [
+          'Upgrade every flagged library to its patched release and run `npm audit --production`',
+          'Deploy a strict nonce-based Content-Security-Policy blocking inline/eval script execution'
+        ]
+      });
+    }
+
+    // 8. Chain: SSRF / AI Surface + Internal IP / Debug Leak -> Cloud Egress & Billing Abuse Risk
+    const hasSsrf = (report.ssrfSurface && report.ssrfSurface.stats && report.ssrfSurface.stats.totalCandidates > 0) ||
+      findings.some(f => f.cwe === 'CWE-918' || String(f.id || '').includes('SSRF'));
+    const hasAi = (report.aiSurface && Array.isArray(report.aiSurface.findings) && report.aiSurface.findings.length > 0) ||
+      findings.some(f => String(f.id || '').startsWith('AI_'));
+    const hasInternalLeak = findings.some(f => String(f.id || '').includes('LEAK_INTERNAL_RFC1918') || String(f.id || '').includes('LEAK_DEBUG_MODE'));
+    if ((hasSsrf || hasAi) && hasInternalLeak) {
+      chains.push({
+        id: 'CHAIN_SSRF_AI_INTERNAL_TOPOLOGY',
+        severity: 'HIGH',
+        title: 'Outbound Fetch / AI Surface + Internal Topology / Debug Leak = Cloud Egress Abuse Risk',
+        prerequisites: [
+          hasSsrf ? 'URL-fetching / SSRF-candidate parameter observed' : null,
+          hasAi ? 'Client-visible AI / LLM prompt or endpoint surface' : null,
+          hasInternalLeak ? 'Private RFC1918 IP address or debug flag exposed in client artifact' : null
+        ].filter(Boolean),
+        howHackerExploits:
+          'Exposing internal private IPs alongside server-side URL fetch parameters or unproxied AI endpoints gives attackers concrete internal addresses to probe and unthrottled endpoints to abuse.',
+        simpleStory:
+          'Your site hints at internal server addresses right next to URL-fetch or AI features—giving attackers a clear target list.',
+        howToFix: [
+          'Allowlist approved HTTPS egress hostnames and block RFC1918/loopback/metadata IP ranges on all backend fetches',
+          'Strip private IPs/debug flags from public builds and proxy LLM calls with backend auth + rate limits'
+        ]
+      });
+    }
+
     // Attach plain-English explanation block cleanly to every prioritized finding as well
     for (const f of findings) {
       if (!f.plainEnglish) {

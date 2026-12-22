@@ -149,6 +149,38 @@
         if (runtimeState.cspViolations.length > 30) runtimeState.cspViolations.shift();
         dispatchTelemetry();
       }
+    } else if (type === 'RUNTIME_ERROR_OBSERVED') {
+      if (!runtimeState.jsErrors) runtimeState.jsErrors = [];
+      const dup = runtimeState.jsErrors.some(e => e.message === data.message && e.filename === data.filename && e.lineno === data.lineno);
+      if (!dup) {
+        runtimeState.jsErrors.push(data);
+        if (runtimeState.jsErrors.length > 30) runtimeState.jsErrors.shift();
+        dispatchTelemetry();
+      }
+    } else if (type === 'UNHANDLED_REJECTION_OBSERVED') {
+      if (!runtimeState.unhandledRejections) runtimeState.unhandledRejections = [];
+      const dup = runtimeState.unhandledRejections.some(e => e.message === data.message);
+      if (!dup) {
+        runtimeState.unhandledRejections.push(data);
+        if (runtimeState.unhandledRejections.length > 30) runtimeState.unhandledRejections.shift();
+        dispatchTelemetry();
+      }
+    } else if (type === 'RESOURCE_ERROR_OBSERVED') {
+      if (!runtimeState.resourceErrors) runtimeState.resourceErrors = [];
+      const dup = runtimeState.resourceErrors.some(e => e.tag === data.tag && e.url === data.url);
+      if (!dup) {
+        runtimeState.resourceErrors.push(data);
+        if (runtimeState.resourceErrors.length > 30) runtimeState.resourceErrors.shift();
+        dispatchTelemetry();
+      }
+    } else if (type === 'CONSOLE_ERROR_OBSERVED') {
+      if (!runtimeState.consoleErrors) runtimeState.consoleErrors = [];
+      const dup = runtimeState.consoleErrors.some(e => e.message === data.message);
+      if (!dup) {
+        runtimeState.consoleErrors.push(data);
+        if (runtimeState.consoleErrors.length > 30) runtimeState.consoleErrors.shift();
+        dispatchTelemetry();
+      }
     }
   });
 

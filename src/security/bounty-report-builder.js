@@ -16,28 +16,35 @@ export class BountyReportBuilder {
     const cvss = finding.cvss || (finding.severity === 'CRITICAL' ? 9.8 : finding.severity === 'HIGH' ? 8.2 : 5.3);
 
     const version = context.version || '1.3.0';
+    const bp = finding.blueprint || {};
+    const pe = finding.plainEnglish || {};
+    const locSuffix = (finding.line && finding.line > 1) ? ` (Line ${finding.line}:${finding.column || 1})` : '';
+    const hackerNote = bp.howHackersAbuse || pe.hackerAngle || finding.impact || 'An attacker could leverage this exposure to gather internal clues or attempt unauthorized access.';
+    const fixPatch = bp.exactFix || finding.remediation || 'Remove sensitive credentials from client-side bundles and apply server-side validation.';
+    const verifyNote = bp.verifyFix || 'Hard-refresh the page in Underweb after deploying and verify this finding no longer appears.';
 
     return `# [${finding.severity}] ${finding.title}
 
-**Target Asset:** \`${targetUrl}\`
+**Target Asset:** \`${targetUrl}\`${locSuffix}
 **Date of Discovery:** ${now}
 **Tool:** Underweb Passive Security Exoskeleton (v${version})
 **Vulnerability Type:** ${finding.cwe || 'CWE-200'} — ${finding.cweName || 'Exposure of Sensitive Information'}
+**Priority:** ${bp.priorityOrder || finding.severity}
 **Severity Rating:** ${finding.severity} (CVSS v3.1 Score: ${cvss})
 
 ---
 
 ## 1. Summary
-During a client-side architecture and security posture audit of \`${targetUrl}\`, an in-flight security exposure was passively detected:
-> ${finding.explanation || finding.description}
+During a client-side architecture, runtime error, and security posture audit of \`${targetUrl}\`, an issue was passively detected:
+> ${pe.whatIsOpen || finding.explanation || finding.description}
 
-This asset is exposed to any client connecting to the application and does not require elevated permissions to observe.
+**Technical Detail:** ${finding.explanation || finding.description}
 
 ---
 
 ## 2. Technical Evidence & Proof of Concept (PoC)
 
-- **Affected URL / Endpoint:** \`${finding.affectedUrl || targetUrl}\`
+- **Affected URL / Endpoint:** \`${finding.affectedUrl || targetUrl}\`${locSuffix}
 - **Evidence Origin:** \`${finding.evidenceSource || 'HTTP Network Response'}\`
 - **Observed Artifact (Redacted for Disclosure):**
 \`\`\`text
@@ -46,22 +53,24 @@ ${finding.maskedValue || finding.observed || 'Sensitive pattern detected'}
 
 ---
 
-## 3. Impact Assessment
-${finding.impact || 'An attacker could leverage this information disclosure to execute unauthorized operations or escalate privileges.'}
+## 3. How an Attacker Could Abuse This & Impact
+${hackerNote}
 
-- **Confidentiality Impact:** HIGH
+- **Confidentiality Impact:** ${finding.severity === 'CRITICAL' || finding.severity === 'HIGH' ? 'HIGH' : 'LOW-MEDIUM'}
 - **Integrity Impact:** ${finding.severity === 'CRITICAL' ? 'HIGH' : 'LOW'}
-- **Availability Impact:** ${finding.severity === 'CRITICAL' ? 'HIGH' : 'NONE'}
+- **Availability Impact:** ${finding.severity === 'CRITICAL' || String(finding.id || '').includes('5XX') ? 'HIGH' : 'NONE'}
 
 ---
 
-## 4. Remediation Guidance
+## 4. How to Fix It (Exact Patch / Config)
 ${finding.remediation || 'Remove sensitive credentials from all client-side bundles and suppress verbose server exception messages.'}
 
-### Recommended Actions:
-1. Immediately rotate and invalidate any leaked tokens or database credentials.
-2. Ensure sensitive configuration variables reside strictly on the server-side environment.
-3. Review build pipeline to prevent developer environment variables from being bundled into client code.
+\`\`\`${bp.fixLanguage || 'text'}
+${fixPatch}
+\`\`\`
+
+### Verification Check:
+${verifyNote}
 
 ---
 *Report generated automatically by Underweb — Zero-telemetry web architecture explorer.*

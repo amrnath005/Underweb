@@ -5,14 +5,18 @@
 
 import { FindingModel, FINDING_CATEGORIES, SEVERITY_LEVELS, VERIFICATION_STATUS, CONFIDENCE_LEVELS } from './finding-model.js';
 
-const EXCESSIVE_KEYS_REGEX = /^(password|passwd|password_?hash|pwd_?hash|salt|totp_?secret|two_?factor_?secret|mfa_?secret|private_?key|api_?secret|secret_?key|ssn|social_?security|tax_?id|credit_?card|card_?number)$/i;
+const EXCESSIVE_KEYS_REGEX = /^(password|passwd|password_?hash|pwd_?hash|salt|totp_?secret|two_?factor_?secret|mfa_?secret|otp_?secret|backup_?codes|private_?key|api_?secret|secret_?key|client_?secret|aws_?secret|db_?url|license_?key|access_?token|refresh_?token|id_?token|session_?token|ssn|social_?security|tax_?id|credit_?card|card_?number|iban|routing_?number|bank_?account)$/i;
 
 const STACK_TRACE_PATTERNS = [
-  { engine: 'Python / Django / Flask', regex: /Traceback \(most recent call last\):/i },
+  { engine: 'Python / Django / Flask', regex: /Traceback \(most recent call last\):|Werkzeug Debugger/i },
   { engine: 'Node.js / Express', regex: /at\s+(?:Object\.|Module\.|Function\.)?[^\s]+\s+\([^)]*\.[cm]?js:\d+:\d+\)/i },
-  { engine: 'PHP Fatal/Uncaught', regex: /Fatal error:\s+Uncaught\s+(?:Exception|Error|PDOException)/i },
+  { engine: 'PHP / Laravel', regex: /Fatal error:\s+Uncaught\s+(?:Exception|Error|PDOException)|Laravel\\Ignition|Whoops! There was an error\./i },
   { engine: '.NET / ASP.NET', regex: /System\.(?:NullReferenceException|InvalidOperationException|Data\.SqlClient)/i },
-  { engine: 'Java / Spring', regex: /(?:java\.lang\.\w+Exception|org\.springframework\.[a-zA-Z0-9_.]+Exception)/i }
+  { engine: 'Java / Spring', regex: /(?:java\.lang\.\w+Exception|org\.springframework\.[a-zA-Z0-9_.]+Exception)/i },
+  { engine: 'Ruby / Rails', regex: /(?:ActionController::\w+Error|ActiveRecord::\w+Error|\.rb:\d+:in `)/i },
+  { engine: 'Go Runtime', regex: /(?:panic:\s+runtime error:|goroutine\s+\d+\s+\[running\]:)/i },
+  { engine: 'ORM (Prisma / Sequelize / Mongoose)', regex: /(?:PrismaClient(?:Known|Unknown|Validation)RequestError|SequelizeDatabaseError|MongoServerError:)/i },
+  { engine: 'GraphQL Resolver Stack', regex: /"extensions"\s*:\s*\{[\s\S]{0,180}"stacktrace"\s*:/i }
 ];
 
 export class SensitiveSchemaProfiler {

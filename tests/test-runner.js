@@ -55,6 +55,7 @@ import { runSemgrepNucleiLabTests, runSemgrepNucleiLabAsyncTests } from './semgr
 import { runBounty5x5Tests } from './bounty-5x5.test.js';
 import { runDevQaLazyChunkTests, runDevQaAsyncTests } from './devqa-lazychunks.test.js';
 import { runSuite51SyncTests, runSuite51AsyncE2ETests } from './e2e-suite51.test.js';
+import { runSuite52Tests } from './v2-bugs-leaks-fixes.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1289,6 +1290,7 @@ runDevQaLazyChunkTests(suite, assert);
 await runDevQaAsyncTests(suite, assert);
 runSuite51SyncTests(suite, assert);
 await runSuite51AsyncE2ETests(suite, assert);
+runSuite52Tests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

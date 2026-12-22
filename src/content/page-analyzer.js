@@ -673,6 +673,105 @@
     });
   } catch {}
 
+  // 13. Passive Runtime Bug, Crash, Broken-Asset & Console Error Telemetry (strictly read-only)
+  try {
+    let emittedRuntimeErrors = 0;
+    let emittedResourceErrors = 0;
+    let emittedRejections = 0;
+    let emittedConsoleErrors = 0;
+
+    window.addEventListener('error', (event) => {
+      try {
+        const target = event && event.target;
+        // DOM resource load failure (<script>, <link>, <img>, <iframe>, <video>)
+        if (target && target !== window && target.tagName) {
+          if (emittedResourceErrors >= 25) return;
+          const tag = String(target.tagName).toLowerCase();
+          if (!['script', 'link', 'img', 'iframe', 'video', 'audio', 'source'].includes(tag)) return;
+          const rawUrl = String(target.src || target.href || target.currentSrc || '').slice(0, 300);
+          if (!rawUrl || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) return;
+          emittedResourceErrors++;
+          let isThirdParty = false;
+          try {
+            isThirdParty = new URL(rawUrl, location.href).hostname !== location.hostname;
+          } catch {}
+          emitToContentScript('RESOURCE_ERROR_OBSERVED', {
+            tag,
+            url: rawUrl,
+            isThirdParty,
+            pageUrl: location.href.slice(0, 250),
+            timestamp: Date.now()
+          });
+          return;
+        }
+
+        // Uncaught JavaScript runtime exception
+        if (emittedRuntimeErrors >= 25) return;
+        const msg = String((event && event.message) || (event && event.error && event.error.message) || 'Unknown JS error').slice(0, 300);
+        const filename = String((event && event.filename) || '').slice(0, 260);
+        const stack = String((event && event.error && event.error.stack) || '').slice(0, 500);
+        emittedRuntimeErrors++;
+        emitToContentScript('RUNTIME_ERROR_OBSERVED', {
+          name: String((event && event.error && event.error.name) || 'Error').slice(0, 60),
+          message: msg,
+          filename,
+          lineno: Number((event && event.lineno) || 0),
+          colno: Number((event && event.colno) || 0),
+          stack,
+          pageUrl: location.href.slice(0, 250),
+          timestamp: Date.now()
+        });
+      } catch {}
+    }, true);
+
+    window.addEventListener('unhandledrejection', (event) => {
+      try {
+        if (emittedRejections >= 25) return;
+        const reason = event ? event.reason : null;
+        const isObj = reason && typeof reason === 'object';
+        const message = String(isObj ? (reason.message || reason.statusText || JSON.stringify(reason).slice(0, 240)) : reason || 'Unhandled Promise Rejection').slice(0, 300);
+        const stack = String(isObj && reason.stack ? reason.stack : '').slice(0, 500);
+        const name = String(isObj && reason.name ? reason.name : 'UnhandledRejection').slice(0, 60);
+        emittedRejections++;
+        emitToContentScript('UNHANDLED_REJECTION_OBSERVED', {
+          name,
+          message,
+          stack,
+          pageUrl: location.href.slice(0, 250),
+          timestamp: Date.now()
+        });
+      } catch {}
+    });
+
+    if (window.console && typeof window.console.error === 'function') {
+      const origConsoleError = window.console.error;
+      let inHook = false;
+      window.console.error = function (...args) {
+        if (!inHook && emittedConsoleErrors < 25) {
+          inHook = true;
+          try {
+            const joined = args.map(a => {
+              if (typeof a === 'string') return a;
+              if (a instanceof Error) return `${a.name}: ${a.message}`;
+              try { return JSON.stringify(a); } catch { return String(a); }
+            }).join(' ').slice(0, 400);
+            if (joined) {
+              emittedConsoleErrors++;
+              emitToContentScript('CONSOLE_ERROR_OBSERVED', {
+                message: joined,
+                pageUrl: location.href.slice(0, 250),
+                timestamp: Date.now()
+              });
+            }
+          } catch {} finally {
+            inHook = false;
+          }
+        }
+        return origConsoleError.apply(this, args);
+      };
+    }
+  } catch {}
+
   // Periodic check for deferred/lazy loaded libraries and explicit rescan requests
   window.addEventListener('__UNDERWEB_RESCAN_REQUEST__', () => {
     inspectGlobals();

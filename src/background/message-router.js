@@ -120,6 +120,10 @@ export class MessageRouter {
         if (message.payload.fingerprintingEvents) session.runtime.fingerprintingEvents = message.payload.fingerprintingEvents;
         if (message.payload.prototypePollutedKeys) session.runtime.prototypePollutedKeys = message.payload.prototypePollutedKeys;
         if (message.payload.cspViolations) session.runtime.cspViolations = message.payload.cspViolations;
+        if (Array.isArray(message.payload.jsErrors)) session.runtime.jsErrors = message.payload.jsErrors.slice(-30);
+        if (Array.isArray(message.payload.unhandledRejections)) session.runtime.unhandledRejections = message.payload.unhandledRejections.slice(-30);
+        if (Array.isArray(message.payload.resourceErrors)) session.runtime.resourceErrors = message.payload.resourceErrors.slice(-30);
+        if (Array.isArray(message.payload.consoleErrors)) session.runtime.consoleErrors = message.payload.consoleErrors.slice(-30);
         if (typeof message.payload.documentHtml === 'string') session.runtime.documentHtml = message.payload.documentHtml.slice(0, 150000);
         if (message.payload.security) {
           Object.assign(session.security, message.payload.security);
