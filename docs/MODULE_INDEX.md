@@ -5,13 +5,13 @@ Verified inventory of everything currently built in **Underweb (`v1.4.0`)**.
 ---
 
 ## Summary Counts
-- **Runtime & UI Source Files (`src/`):** `139` files across `13` directories (`143` JS files validated in Edge/Firefox packages including `data/` packs; `src/utils/mock-data.js` excluded from prod builds)
+- **Runtime & UI Source Files (`src/`):** `136` files across `13` directories (`150` JS files validated in Edge/Firefox packages including `data/` packs; `src/utils/mock-data.js` excluded from prod builds)
 - **Technology Signatures (`data/technologies/`):** `19` pack files, **`207` unique signatures** (`0` errors, `0` warnings)
-- **Passive Security & Bug-Hunting Categories (`SecurityAnalyzer`):** **`42` categories**
-- **UI Surfaces:** Toolbar Popup + **20-Panel Dashboard** + **MV3 DevTools Network Panel**
+- **Passive Security & Bug-Hunting Categories (`SecurityAnalyzer`):** **`44` categories**
+- **UI Surfaces:** Toolbar Popup + **20-Panel Dashboard** + **MV3 DevTools Network Panel** + **Headless CLI (`bin/underweb-cli.js`)**
 - **Threat-Chain Synthesis (`SeniorChainReasoner`):** **`8` multi-layer chains**
-- **Hardening Pack Targets (`HardeningPackGenerator`):** **`11` templates**
-- **Automated Tests (`tests/`):** `26` `.test.js` files + `test-runner.js` (**`1205 Passed, 0 Failed`**)
+- **Hardening Pack Targets (`HardeningPackGenerator`):** **`14` templates**
+- **Automated Tests (`tests/`):** `29` `.test.js` files + `test-runner.js` + `browser-smoke.mjs` (**`1273 Passed, 0 Failed`**)
 
 ---
 
@@ -46,7 +46,7 @@ Additional Extension Surfaces:
 
 ---
 
-## 2. All 42 Passive Security & Bug-Hunting Categories (`src/security/security-analyzer.js`)
+## 2. All 44 Passive Security & Bug-Hunting Categories (`src/security/security-analyzer.js`)
 
 | Cat | Domain |
 | :-: | :--- |
@@ -92,10 +92,12 @@ Additional Extension Surfaces:
 | 40 | Cloud BaaS & Public Env Secret Auditor (Supabase/Firebase/etc.) |
 | 41 | Nuclei-Style Declarative Passive Templates & SecLists Intel |
 | 42 | Live Runtime Bugs, Crashes, Broken Assets & HTTP Errors (`RuntimeBugAnalyzer`) |
+| 43 | Modern Response, Banner & Download Hygiene Audit (`ResponseHygieneAuditor`) |
+| 44 | Auth, Cache-Control, Redirect & Cookie Prefix Hygiene (`AuthCacheAuditor`) |
 
 ---
 
-## 3. Complete `src/` Directory Inventory (`139` files)
+## 3. Complete `src/` Directory Inventory (`136` files)
 
 ### `src/algorithms/` (6)
 `bfs.js`, `centrality.js`, `connected-components.js`, `dependency-depth.js`, `dfs.js`, `shortest-path.js`
@@ -124,20 +126,21 @@ Additional Extension Surfaces:
 ### `src/privacy/` (6)
 `browser-api-analyzer.js`, `cookie-analyzer.js`, `fingerprinting-auditor.js`, `privacy-analyzer.js`, `storage-analyzer.js`, `tracker-detector.js`
 
-### `src/security/` (65)
+### `src/security/` (68)
 - **Core Orchestration & Model:** `security-analyzer.js`, `finding-model.js`, `boundary-enforcer.js`, `evidence-correlator.js`, `senior-chain-reasoner.js`, `blast-radius-calculator.js`, `audit-flow-tracker.js`, `compliance-matrix.js`
-- **Explanations, Fixes & Reporting:** `plain-english-translator.js`, `remediation-blueprint.js`, `hardening-pack-generator.js`, `bounty-report-builder.js`, `bounty-report-generator.js`, `bounty-triage-filter.js`, `sarif-generator.js`, `har-exporter.js`, `scope-manager.js`, `recon-intelligence-pack.js`
+- **Explanations, Fixes & Reporting:** `plain-english-translator.js`, `remediation-blueprint.js`, `hardening-pack-generator.js`, `bounty-report-builder.js`, `bounty-report-generator.js`, `bounty-triage-filter.js`, `sarif-generator.js`, `har-exporter.js`, `har-importer.js`, `scope-manager.js`, `recon-intelligence-pack.js`
 - **Leak, Bug & Schema Detection:** `leak-detector.js`, `runtime-bug-analyzer.js`, `sensitive-schema-profiler.js`, `hydration-state-inspector.js`, `page-metadata-auditor.js`, `baas-env-auditor.js`, `cloud-asset-harvester.js`, `media-exposure-analyzer.js`, `media-hygiene-auditor.js`, `source-tree-reconstructor.js`
 - **JS AST, Taint & Supply Chain:** `js-ast-auditor.js`, `js-ast-engine.js`, `js-lexer-deobfuscator.js`, `cross-chunk-linker.js`, `bundle-stream-scanner.js`, `dom-xss-analyzer.js`, `prototype-pollution-auditor.js`, `dependency-auditor.js`, `sri-auditor.js`, `template-engine.js`, `template-upload-auditor.js`
-- **Headers, Auth, API & Cross-Origin:** `header-analyzer.js`, `csp-analyzer.js`, `cors-analyzer.js`, `mixed-content.js`, `isolation-matrix-auditor.js`, `csrf-hygiene-auditor.js`, `jwt-auditor.js`, `oauth-inspector.js`, `session-access-analyzer.js`, `storage-token-auditor.js`, `postmessage-analyzer.js`, `dom-navigation-auditor.js`, `ssrf-sink-auditor.js`, `idor-diff-studio.js`, `graphql-harvester.js`, `openapi-generator.js`, `websocket-inspector.js`, `serviceworker-auditor.js`, `route-harvester.js`, `parameter-harvester.js`
+- **Headers, Auth, API & Cross-Origin:** `header-analyzer.js`, `response-hygiene-auditor.js`, `auth-cache-auditor.js`, `csp-analyzer.js`, `cors-analyzer.js`, `mixed-content.js`, `isolation-matrix-auditor.js`, `csrf-hygiene-auditor.js`, `jwt-auditor.js`, `oauth-inspector.js`, `session-access-analyzer.js`, `storage-token-auditor.js`, `postmessage-analyzer.js`, `dom-navigation-auditor.js`, `ssrf-sink-auditor.js`, `idor-diff-studio.js`, `graphql-harvester.js`, `openapi-generator.js`, `websocket-inspector.js`, `serviceworker-auditor.js`, `route-harvester.js`, `parameter-harvester.js`
 - **Safety, Threat & Diff Utilities:** `fraud-shield-analyzer.js`, `ai-surface-auditor.js`, `click-causal-tracer.js`, `session-diff-engine.js`, `active-verifier.js`, `local-lab-mode.js`
 
 ### `src/storage/` (1)
 `indexeddb.js`
 
-### `src/ui/` (15)
+### `src/ui/` (19)
 - `components/dna-chart.js`
 - `dashboard/` (`dashboard.html`, `dashboard.css`, `dashboard.js`)
+- `dashboard/panels/` (`core-panels.js`, `export-utils.js`, `format-utils.js`, `trend-chart.js`)
 - `devtools/` (`devtools.html`, `devtools.js`, `devtools-panel.html`, `devtools-panel.css`, `devtools-panel.js`)
 - `graph/graph-renderer.js`
 - `popup/` (`popup.html`, `popup.css`, `popup.js`)
@@ -149,12 +152,13 @@ Additional Extension Surfaces:
 
 ---
 
-## 4. `data/`, `scripts/`, and `tests/`
+## 4. `bin/`, `data/`, `scripts/`, and `tests/`
 
+- **`bin/`:** `underweb-cli.js` (single-file `--input` and batch `--input-dir` headless CI auditor).
 - **`data/`:** `demo-snapshots.js`, `providers.js`, `security-templates.js`, `technologies.js`, plus `data/technologies/` (`19` modular files totaling `207` unique signatures).
 - **`scripts/`:** `build-edge-package.js`, `build-firefox-package.js`, `validate-signature.js`, `generate-icons.js`, `generate-scorpion-icons.js`, `resize-icons.ps1`.
-- **`tests/`:** `test-runner.js` plus `26` `.test.js` suites:
-  `advanced-surface.test.js`, `autonomous-security.test.js`, `blast-deobf-dns.test.js`, `bounty-5x5.test.js`, `bounty-pipeline.test.js`, `bundle-pipeline-wiring.test.js`, `defense-suite.test.js`, `defensive-pro-suite53.test.js`, `devqa-lazychunks.test.js`, `e2e-suite51.test.js`, `enterprise-beast.test.js`, `extended-reconnaissance.test.js`, `flow-cloud-causal.test.js`, `fraud-shield.test.js`, `hydration-inspector.test.js`, `idor-diff-studio.test.js`, `postmessage-analyzer.test.js`, `protocol-and-ast.test.js`, `recon-5x5.test.js`, `remediation-blueprint.test.js`, `runtime-telemetry.test.js`, `security-pipeline.test.js`, `semgrep-nuclei-lab.test.js`, `v2-bugs-leaks-fixes.test.js`, `v2-hardening-privacy-diff.test.js`, `veteran-intel.test.js`.
+- **`tests/`:** `test-runner.js`, `browser-smoke.mjs`, plus `29` `.test.js` suites:
+  `advanced-surface.test.js`, `autonomous-security.test.js`, `blast-deobf-dns.test.js`, `bounty-5x5.test.js`, `bounty-pipeline.test.js`, `bundle-pipeline-wiring.test.js`, `defense-suite.test.js`, `defensive-pro-suite53.test.js`, `devqa-lazychunks.test.js`, `e2e-suite51.test.js`, `enterprise-beast.test.js`, `extended-reconnaissance.test.js`, `flow-cloud-causal.test.js`, `fraud-shield.test.js`, `hydration-inspector.test.js`, `idor-diff-studio.test.js`, `postmessage-analyzer.test.js`, `protocol-and-ast.test.js`, `recon-5x5.test.js`, `remediation-blueprint.test.js`, `runtime-telemetry.test.js`, `security-pipeline.test.js`, `semgrep-nuclei-lab.test.js`, `suite54-cli-escaping.test.js`, `suite55-hygiene-batch-trend.test.js`, `suite56-authcache-hardening-scope.test.js`, `v2-bugs-leaks-fixes.test.js`, `v2-hardening-privacy-diff.test.js`, `veteran-intel.test.js`.
 
 ---
 
@@ -168,5 +172,8 @@ Additional Extension Surfaces:
 7. `supabase-rls` (`supabase-rls-lockdown.sql`)
 8. `express` (`security-headers.middleware.js`)
 9. `django` (`security_settings.py`)
-10. `apache` (`underweb-security.htaccess`)
-11. `github-actions-ci` (`underweb-security-gate.yml`)
+10. `fastapi` (`security_headers_middleware.py`)
+11. `apache` (`underweb-security.htaccess`)
+12. `caddy` (`Caddyfile.security`)
+13. `cf-worker` (`security-headers-worker.js`)
+14. `github-actions-ci` (`underweb-security-gate.yml`)

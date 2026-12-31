@@ -66,6 +66,8 @@ import { BountyTriageFilter } from './bounty-triage-filter.js';
 import { ScopeManager } from './scope-manager.js';
 import { RemediationBlueprint } from './remediation-blueprint.js';
 import { RuntimeBugAnalyzer } from './runtime-bug-analyzer.js';
+import { ResponseHygieneAuditor } from './response-hygiene-auditor.js';
+import { AuthCacheAuditor } from './auth-cache-auditor.js';
 import { FindingModel } from './finding-model.js';
 
 export const SECURITY_STATES = {
@@ -995,6 +997,38 @@ export class SecurityAnalyzer {
     }
 
     // -------------------------------------------------------------
+    // CATEGORY 43: Modern Response, Banner & Download Hygiene Audit
+    // -------------------------------------------------------------
+    const responseHygieneReport = ResponseHygieneAuditor.analyze(sessionSnapshot, rawHeaders);
+    if (Array.isArray(responseHygieneReport.findings)) {
+      responseHygieneReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: f.id === 'HYGIENE_PERMISSIONS_POLICY_WILDCARD',
+          isFirstParty: true,
+          scoreDeduction: 0,
+          scoreExplanation: `Response hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 44: Auth, Cache-Control, Redirect & Cookie Prefix Hygiene
+    // -------------------------------------------------------------
+    const authCacheReport = AuthCacheAuditor.analyze(sessionSnapshot, rawHeaders);
+    if (Array.isArray(authCacheReport.findings)) {
+      authCacheReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 4 : (f.severity === 'MEDIUM' ? 2 : 0),
+          scoreExplanation: `Auth/cache hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
     // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
     // -------------------------------------------------------------
     const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
@@ -1222,6 +1256,8 @@ export class SecurityAnalyzer {
       bountyTriageStats,
       cspViolations: Array.isArray(runtime.cspViolations) ? runtime.cspViolations : [],
       runtimeBugs: runtimeBugReport,
+      responseHygiene: responseHygieneReport,
+      authCache: authCacheReport,
       bundleArtifactsCount: Array.isArray(runtime.bundleArtifacts) ? runtime.bundleArtifacts.length : 0,
       endpoints: endpointReport.endpoints,
       endpointStats: endpointReport.stats,
@@ -1346,6 +1382,14 @@ export class SecurityAnalyzer {
       runtimeBugs: {
         jsErrors: [], unhandledRejections: [], resourceErrors: [], consoleErrors: [], httpErrors: [], findings: [],
         stats: { totalBugs: 0, jsErrorCount: 0, rejectionCount: 0, brokenResourceCount: 0, danglingThirdPartyScriptCount: 0, consoleErrorCount: 0, consoleSensitiveCount: 0, http5xxCount: 0, http404Count: 0, httpAuthCount: 0, http429Count: 0, corsFailureCount: 0 }
+      },
+      responseHygiene: {
+        wildcardPermissions: [], versionBanners: [], timingWildcards: [], unindexedSensitive: [], logoutNoClear: [], inlineSvgs: [], unsafeDownloads: [], findings: [],
+        stats: { wildcardPermissionsCount: 0, versionBannersCount: 0, timingWildcardsCount: 0, unindexedSensitiveCount: 0, logoutNoClearCount: 0, inlineSvgsCount: 0, unsafeDownloadsCount: 0 }
+      },
+      authCache: {
+        cacheableSensitive: [], corsMissingVaryOrigin: [], unsafeRedirects: [], basicAuthChallenges: [], cookiePrefixViolations: [], missingVaryCookie: [], findings: [],
+        stats: { cacheableSensitiveCount: 0, corsMissingVaryOriginCount: 0, unsafeRedirectsCount: 0, basicAuthChallengesCount: 0, cookiePrefixViolationsCount: 0, missingVaryCookieCount: 0 }
       },
       bundleArtifactsCount: 0,
       veteranChains: [],

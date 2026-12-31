@@ -552,6 +552,41 @@ export class RemediationBlueprint {
       });
     }
 
+    if (id.startsWith('HYGIENE_')) {
+      const fixMap = {
+        HYGIENE_PERMISSIONS_POLICY_WILDCARD: 'add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;',
+        HYGIENE_SERVER_VERSION_BANNER: '# Nginx:\nserver_tokens off;\n// Express:\napp.disable("x-powered-by");',
+        HYGIENE_INLINE_SVG_ACTIVE_CONTENT: 'add_header Content-Disposition "attachment" always;\nadd_header X-Content-Type-Options "nosniff" always;\nadd_header Content-Security-Policy "sandbox" always;',
+        HYGIENE_LOGOUT_MISSING_CLEAR_SITE_DATA: 'res.setHeader("Clear-Site-Data", \'"cache", "cookies", "storage"\');',
+        HYGIENE_TIMING_ALLOW_ORIGIN_WILDCARD: '# Omit Timing-Allow-Origin: * on authenticated routes or restrict to trusted monitoring origin.',
+        HYGIENE_DOWNLOAD_DISPOSITION_NOSNIFF: 'res.setHeader("Content-Disposition", "attachment");\nres.setHeader("X-Content-Type-Options", "nosniff");',
+        HYGIENE_API_MISSING_NOINDEX: 'add_header X-Robots-Tag "noindex, nofollow" always;'
+      };
+      return finalize({
+        weakSection: `HTTP Response Header Hygiene (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Permissive HTTP headers expose version clues or allow risky browser capabilities.',
+        fixLanguage: 'nginx / express',
+        exactFix: fixMap[id] || (finding.remediation || 'Tighten response header configuration.')
+      });
+    }
+
+    if (id.startsWith('AUTHCACHE_')) {
+      const authCacheFixes = {
+        AUTHCACHE_SENSITIVE_RESPONSE_CACHEABLE: 'res.setHeader("Cache-Control", "no-store, private");\nres.setHeader("Pragma", "no-cache");',
+        AUTHCACHE_AUTH_RESPONSE_MISSING_VARY_COOKIE: 'res.setHeader("Cache-Control", "no-store, private");\nres.append("Vary", "Cookie, Authorization");',
+        AUTHCACHE_CORS_MISSING_VARY_ORIGIN: 'res.append("Vary", "Origin");',
+        AUTHCACHE_UNSAFE_REDIRECT_LOCATION: '# Redirect strictly to HTTPS and avoid placing tokens/codes in query parameters:\nreturn res.redirect(302, "https://app.example.com/callback");',
+        AUTHCACHE_BASIC_AUTH_CHALLENGE: '# Serve over HTTPS only and prefer HttpOnly session cookies or OAuth 2.0/OIDC with MFA.',
+        AUTHCACHE_COOKIE_PREFIX_VIOLATION: 'Set-Cookie: __Host-session=<value>; Secure; HttpOnly; SameSite=Lax; Path=/'
+      };
+      return finalize({
+        weakSection: `Auth, Cache & Redirect Hygiene (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Weak cache-control, Vary, redirect, or cookie prefix rules risk leaking private data or tokens across shared caches and origins.',
+        fixLanguage: 'http / express',
+        exactFix: authCacheFixes[id] || (finding.remediation || 'Enforce no-store, Vary: Origin/Cookie, HTTPS redirects, and valid cookie prefixes.')
+      });
+    }
+
     // 18. Default High-Signal Blueprint
     return finalize({
       weakSection: `${finding.parameter ? `${finding.parameter} on ` : ''}${target}`,

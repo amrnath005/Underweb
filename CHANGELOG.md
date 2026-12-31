@@ -4,6 +4,35 @@ All notable changes to the **Underweb** project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **CLI `--scope` Regression (`bin/underweb-cli.js`)**:
+  - Passed `{ scopeRules: scope }` instead of `{ rawScopeRules: scope }` to `SecurityAnalyzer.analyze()` so `--scope` properly evaluates in-scope vs. out-of-scope URLs in headless CI audits.
+
+### Added
+- **Authentication, Cache-Control, Redirect & Cookie Prefix Auditor (`AuthCacheAuditor` — Category 44)**:
+  - Passively detects cacheable sensitive/authenticated `200` responses (`public`/`s-maxage`/`max-age>0`), shared-cache auth responses missing `Vary: Cookie/Authorization`, dynamic `Access-Control-Allow-Origin` missing `Vary: Origin`, HTTPS-to-HTTP downgrade redirects or tokens/codes in `Location` query strings (redacted in evidence), HTTP Basic auth challenges, and RFC 6265bis `__Host-`/`__Secure-` cookie prefix violations.
+  - Integrated plain-English explanations (`PlainEnglishTranslator`) and exact remediation snippets (`RemediationBlueprint`).
+- **Expanded Hardening Pack Targets (11 → 14)** (`HardeningPackGenerator` & Tab 05 selector):
+  - Added **FastAPI / Starlette** (`security_headers_middleware.py`), **Caddy** (`Caddyfile.security`), and **Cloudflare Worker** (`security-headers-worker.js`).
+- **CLI CI Enhancements (`bin/underweb-cli.js`)**:
+  - Added `--min-score <0-100>` quality gate and `--format hardening --platform <target>` export.
+- **Modern Response, Banner & Download Hygiene Auditor (`ResponseHygieneAuditor` — Category 43)**:
+  - Passively detects wildcard `Permissions-Policy` hardware/payment directives, exact `Server` / `X-Powered-By` / framework version banners, inline `image/svg+xml` served without `attachment` or `CSP sandbox`, logout routes missing `Clear-Site-Data`, `Timing-Allow-Origin: *` on API/sensitive routes, downloadable binary/CSV/PDF responses missing `attachment` or `nosniff`, and API/internal routes missing `X-Robots-Tag: noindex`.
+  - Integrated plain-English risk explanations (`PlainEnglishTranslator`) and exact remediation snippets (`RemediationBlueprint`).
+- **Tab 05 Live Finding Search, Severity & Triage Filters**:
+  - Added `#findingsSearchInput`, `#findingsSeverityFilter`, and `#findingsTriageFilter` (`ALL` / `SIGNAL_FIRST` / `LEADS_ONLY`) above `#securityFindingsList` with live filtered badge counts (`X of Y Findings`) and `T1 Lead` / `T2 Verify` badges.
+- **Tab 18 Offline HAR/JSON Dropzone & SVG Trend Chart (`src/ui/dashboard/panels/trend-chart.js`)**:
+  - Added drag-and-drop / file-picker importer (`#offlineImportDropzone`) backed by `HarImporter.loadSession()` to load and inspect any `.har` or Underweb `.json` capture across all 20 panels locally.
+  - Added zero-dependency XSS-escaped inline SVG security score trend chart (`renderTrendChartSvg`) plotting up to the last 12 chronological saved snapshots.
+- **Batch Directory CLI Mode (`bin/underweb-cli.js --input-dir <dir>`)**:
+  - Scans all `.har` and `.json` captures inside a directory, deduplicates identical findings, aggregates runtime/HTTP `5xx` bugs, emits unified SARIF 2.1.0, Markdown table, JSON, or summary reports, and enforces `--fail-on` CI exit codes.
+- **Automated Tests (Suites 55–56)**:
+  - Added `tests/suite55-hygiene-batch-trend.test.js` and `tests/suite56-authcache-hardening-scope.test.js` bringing the suite to **`1273 Passed, 0 Failed`**.
+
+---
+
 ## [1.4.0] - 2026-12-31
 
 ### Fixed

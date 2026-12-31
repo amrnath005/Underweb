@@ -73,6 +73,8 @@ try {
     ['Dashboard renders 5 nav-group sections', (dashDom.match(/class="nav-group"/g) || []).length === 5],
     ['Dashboard renders all 20 tab sections', (dashDom.match(/<section[^>]+id="tab-/g) || []).length === 20],
     ['Dashboard renders runtimeBugsList container', dashDom.includes('id="runtimeBugsList"')],
+    ['Dashboard renders Tab 05 live finding filters', dashDom.includes('id="findingsSearchInput"') && dashDom.includes('id="findingsSeverityFilter"') && dashDom.includes('id="findingsTriageFilter"')],
+    ['Dashboard renders Tab 18 offline dropzone & trend chart', dashDom.includes('id="offlineImportDropzone"') && dashDom.includes('id="historyTrendChart"')],
     ['Dashboard ES modules hydrated target host or playground', dashDom.includes('id="targetHostname"')]
   ];
 

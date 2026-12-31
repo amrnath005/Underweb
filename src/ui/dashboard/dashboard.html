@@ -599,7 +599,10 @@
                     <option value="supabase-rls">Supabase RLS Policies (.sql)</option>
                     <option value="express">Express.js Middleware</option>
                     <option value="django">Django (security_settings.py)</option>
+                    <option value="fastapi">FastAPI / Starlette (.py)</option>
                     <option value="apache">Apache (.htaccess)</option>
+                    <option value="caddy">Caddy (Caddyfile.security)</option>
+                    <option value="cf-worker">Cloudflare Worker (.js)</option>
                     <option value="github-actions-ci">GitHub Actions CI Gate (.yml)</option>
                   </select>
                   <button id="btnCopyHardeningPack" class="btn btn-sm btn-outline" style="font-size: 11px;">Copy Config</button>
@@ -675,9 +678,25 @@
 
             <!-- Findings List -->
             <div class="card" style="margin-top: 12px;">
-              <div class="card-header">
-                <span class="card-title">Security & Mixed Content Findings</span>
-                <span id="securityFindingsCountBadge" class="badge badge-neutral">0 Findings</span>
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="card-title">Security &amp; Mixed Content Findings</span>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <input id="findingsSearchInput" type="search" class="sidebar-search-input" style="width:180px; padding:4px 8px;" placeholder="Search findings, CWE..." aria-label="Search security findings">
+                  <select id="findingsSeverityFilter" class="select-filter" style="font-size:11px; padding:3px 8px;">
+                    <option value="ALL">All Severities</option>
+                    <option value="CRITICAL">Critical</option>
+                    <option value="HIGH">High</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="LOW">Low</option>
+                    <option value="INFO">Info</option>
+                  </select>
+                  <select id="findingsTriageFilter" class="select-filter" style="font-size:11px; padding:3px 8px;">
+                    <option value="ALL">All Tiers</option>
+                    <option value="SIGNAL_FIRST">Signal First (T1+T2)</option>
+                    <option value="LEADS_ONLY">Tier-1 Leads Only</option>
+                  </select>
+                  <span id="securityFindingsCountBadge" class="badge badge-neutral">0 Findings</span>
+                </div>
               </div>
               <div id="securityFindingsList" class="findings-list"></div>
             </div>
@@ -1558,6 +1577,25 @@
             </div>
 
             <div id="sessionDiffResult" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="card-title" style="font-size:13.5px; font-weight:600;">Offline HAR 1.2 / Snapshot Importer</span>
+                <p style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">Drop or select any exported <code>.har</code> archive or Underweb <code>.json</code> snapshot to analyze all 20 panels locally.</p>
+              </div>
+              <span id="offlineImportStatus" class="badge badge-neutral">Ready</span>
+            </div>
+            <div id="offlineImportDropzone" style="margin:12px; padding:18px; border:1.5px dashed var(--border); border-radius:6px; text-align:center; cursor:pointer; background:var(--bg-muted); font-size:12px; color:var(--text-secondary);">
+              Drag &amp; drop a <strong>.har</strong> or <strong>.json</strong> file here, or click to browse
+              <input id="offlineImportFileInput" type="file" accept=".har,.json,application/json" style="display:none;">
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header"><span class="card-title" style="font-size:13.5px; font-weight:600;">Historical Security Score Trend</span></div>
+            <div id="historyTrendChart" style="padding:12px;"></div>
           </div>
 
           <div class="card">

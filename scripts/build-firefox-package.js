@@ -176,6 +176,7 @@ const requiredUI = [
   'src/ui/dashboard/panels/format-utils.js',
   'src/ui/dashboard/panels/export-utils.js',
   'src/ui/dashboard/panels/core-panels.js',
+  'src/ui/dashboard/panels/trend-chart.js',
   'src/ui/styles/theme.css',
   'src/ui/devtools/devtools.html',
   'src/ui/devtools/devtools.js',

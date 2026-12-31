@@ -362,6 +362,22 @@ export class PlainEnglishTranslator {
       };
     }
 
+    if (id.startsWith('HYGIENE_')) {
+      return {
+        whatIsOpen: finding.title || 'A response header or download hygiene setting can be tightened.',
+        hackerAngle: finding.explanation || 'Loose header defaults give away server version details or allow risky inline/cross-origin browser behavior.',
+        simpleFix: finding.remediation || 'Tighten the response header on your reverse proxy or backend middleware.'
+      };
+    }
+
+    if (id.startsWith('AUTHCACHE_')) {
+      return {
+        whatIsOpen: finding.title || 'An authentication, cache-control, redirect, or cookie prefix header has a gap.',
+        hackerAngle: finding.explanation || 'Shared caches, downgrading redirects, or loose cookie prefixes can leak private responses or tokens across users.',
+        simpleFix: finding.remediation || 'Enforce `Cache-Control: no-store, private`, proper `Vary` headers, HTTPS redirects, and valid cookie prefixes.'
+      };
+    }
+
     if (cat === 'XSS' || cwe === 'CWE-79' || cwe === 'CWE-95') {
       return {
         whatIsOpen: 'Untrusted input from a URL, storage, or message appears to reach a dangerous HTML/script sink.',

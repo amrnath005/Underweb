@@ -24,6 +24,8 @@ export class HardeningPackGenerator {
       else if (techNames.some(n => n.includes('netlify')) || headers['x-nf-request-id']) platform = 'netlify';
       else if (techNames.some(n => n.includes('express'))) platform = 'express';
       else if (techNames.some(n => n.includes('django'))) platform = 'django';
+      else if (techNames.some(n => n.includes('fastapi'))) platform = 'fastapi';
+      else if (techNames.some(n => n.includes('caddy'))) platform = 'caddy';
       else if (techNames.some(n => n.includes('apache'))) platform = 'apache';
       else platform = 'nginx';
     }
@@ -265,6 +267,71 @@ export class HardeningPackGenerator {
         language: 'apache',
         missingControls,
         content: apacheLines.join('\n')
+      };
+    }
+
+    if (platform === 'fastapi') {
+      const pySetters = finalEntries.map(([k, v]) => `    response.headers[${JSON.stringify(k)}] = ${JSON.stringify(v)}`).join('\n');
+      return {
+        platform: 'FastAPI / Starlette',
+        filename: 'security_headers_middleware.py',
+        language: 'python',
+        missingControls,
+        content: [
+          '# Underweb Auto-Generated FastAPI / Starlette Security Headers Middleware',
+          'from starlette.middleware.base import BaseHTTPMiddleware',
+          '',
+          'class SecurityHeadersMiddleware(BaseHTTPMiddleware):',
+          '    async def dispatch(self, request, call_next):',
+          '        response = await call_next(request)',
+          pySetters.replace(/^    /gm, '        '),
+          '        return response'
+        ].join('\n')
+      };
+    }
+
+    if (platform === 'caddy') {
+      const caddyLines = [
+        '# Underweb Auto-Generated Caddyfile Security Snippet',
+        '(underweb_security_headers) {',
+        '    header {'
+      ];
+      finalEntries.forEach(([k, v]) => {
+        caddyLines.push(`        ${k} "${v.replace(/"/g, '\\"')}"`);
+      });
+      caddyLines.push('        -Server', '        -X-Powered-By', '    }', '}');
+      return {
+        platform: 'Caddy',
+        filename: 'Caddyfile.security',
+        language: 'caddy',
+        missingControls,
+        content: caddyLines.join('\n')
+      };
+    }
+
+    if (platform === 'cf-worker') {
+      const workerSetters = finalEntries.map(([k, v]) => `    headers.set(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n');
+      return {
+        platform: 'Cloudflare Worker',
+        filename: 'security-headers-worker.js',
+        language: 'javascript',
+        missingControls,
+        content: [
+          '// Underweb Auto-Generated Cloudflare Worker Security Header Injector',
+          'export default {',
+          '  async fetch(request) {',
+          '    const response = await fetch(request);',
+          '    const headers = new Headers(response.headers);',
+          workerSetters,
+          '    headers.delete("x-powered-by");',
+          '    return new Response(response.body, {',
+          '      status: response.status,',
+          '      statusText: response.statusText,',
+          '      headers',
+          '    });',
+          '  }',
+          '};'
+        ].join('\n')
       };
     }
 

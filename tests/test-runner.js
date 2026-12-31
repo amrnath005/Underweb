@@ -58,6 +58,8 @@ import { runSuite51SyncTests, runSuite51AsyncE2ETests } from './e2e-suite51.test
 import { runSuite52Tests } from './v2-bugs-leaks-fixes.test.js';
 import { runSuite53Tests } from './defensive-pro-suite53.test.js';
 import { runSuite54Tests } from './suite54-cli-escaping.test.js';
+import { runSuite55Tests } from './suite55-hygiene-batch-trend.test.js';
+import { runSuite56Tests } from './suite56-authcache-hardening-scope.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1295,6 +1297,8 @@ await runSuite51AsyncE2ETests(suite, assert);
 runSuite52Tests(suite, assert);
 runSuite53Tests(suite, assert);
 runSuite54Tests(suite, assert);
+runSuite55Tests(suite, assert);
+runSuite56Tests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

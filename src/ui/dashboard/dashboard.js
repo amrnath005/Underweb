@@ -33,6 +33,7 @@ import { LocalLabMode } from '../../security/local-lab-mode.js';
 import { ActiveVerificationInterface } from '../../security/active-verifier.js';
 import { BountyTriageFilter } from '../../security/bounty-triage-filter.js';
 import { HarExporter } from '../../security/har-exporter.js';
+import { HarImporter } from '../../security/har-importer.js';
 import { KNOWLEDGE_BASE } from '../../../data/providers.js';
 import { StorageManager } from '../../storage/indexeddb.js';
 import { TimeUtils } from '../../utils/time-utils.js';
@@ -41,6 +42,7 @@ import { DEMO_SNAPSHOTS } from '../../../data/demo-snapshots.js';
 import { escapeHtml, downloadBlob } from './panels/format-utils.js';
 import { buildNetworkCsv, buildExecutiveMarkdown } from './panels/export-utils.js';
 import { renderApiList, renderLearnGrid } from './panels/core-panels.js';
+import { renderTrendChartSvg } from './panels/trend-chart.js';
 
 let currentTabId = null;
 let currentSession = null;
@@ -48,6 +50,7 @@ let currentBountyMarkdown = '';
 let currentBountySarifObj = null;
 let currentSourceTree = null;
 let currentSecurityReport = null;
+let currentSecurityFindings = [];
 let currentRoutesList = [];
 let currentActiveBountyFinding = null;
 let currentBountyPlatform = 'hackerone';
@@ -1616,44 +1619,100 @@ function renderSecurityTab(cookies) {
       : 'No uncaught JS crashes, unhandled rejections, broken scripts, or server 5xx errors observed on this page.';
   }
 
-  // 10. Findings List & Click-to-Inspect
+  // 10. Findings List with Live Search, Severity Filter, Signal-First Triage & Click-to-Inspect
+  currentSecurityFindings = Array.isArray(sec.findings) ? sec.findings : [];
   const findingsList = document.getElementById('securityFindingsList');
-  if (findingsList) {
-    findingsList.innerHTML = '';
-    if (sec.findings.length === 0) {
-      findingsList.innerHTML = '<div class="empty-state" style="padding: 24px;">No security vulnerabilities or mixed-content risks detected for this session.</div>';
-    } else {
-      sec.findings.forEach(f => {
-        const item = document.createElement('div');
-        item.className = 'finding-item';
+  const searchInput = document.getElementById('findingsSearchInput');
+  const sevSelect = document.getElementById('findingsSeverityFilter');
+  const triageSelect = document.getElementById('findingsTriageFilter');
+  const countBadge = document.getElementById('securityFindingsCountBadge');
 
-        let sevBadge = 'badge-amber';
-        if (f.severity === 'CRITICAL' || f.severity === 'HIGH') sevBadge = 'badge-rose';
-        else if (f.severity === 'LOW') sevBadge = 'badge-cyan';
-        else if (f.severity === 'INFO') sevBadge = 'badge-neutral';
+  const renderFilteredFindings = () => {
+    if (!findingsList) return;
+    const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+    const sevFilter = sevSelect ? sevSelect.value : 'ALL';
+    const triageMode = triageSelect ? triageSelect.value : 'ALL';
 
-        item.innerHTML = `
-          <div class="finding-header">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span class="finding-title">${escapeHtml(f.title)}</span>
-              <span class="badge ${sevBadge}">${escapeHtml(f.severity)}</span>
-              <span class="badge badge-slate" style="font-size: 10px;">${escapeHtml(f.category)}</span>
-              ${f.scoreDeduction > 0 ? `<span class="badge badge-rose" style="font-size: 10px;">-${f.scoreDeduction} pts</span>` : ''}
-            </div>
-            <span style="font-size: 11px; color: var(--accent); font-family: var(--font-mono);">Inspect &rarr;</span>
-          </div>
-          <div class="finding-desc">${escapeHtml(f.description || f.explanation || '')}</div>
-          <div style="display: flex; gap: 12px; font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 4px;">
-            <span>Scope: ${escapeHtml(f.resourceScope || 'MAIN_DOCUMENT')}</span>
-            <span>Party: ${escapeHtml(f.partyScope || 'FIRST_PARTY')}</span>
-            ${f.resourceType ? `<span>Type: ${escapeHtml(f.resourceType)}</span>` : ''}
-          </div>
-        `;
-        item.addEventListener('click', () => showFindingModal(f));
-        findingsList.appendChild(item);
-      });
+    const triaged = triageMode === 'ALL'
+      ? currentSecurityFindings
+      : BountyTriageFilter.filter(currentSecurityFindings, triageMode).filtered;
+
+    const visible = triaged.filter(f => {
+      if (sevFilter !== 'ALL' && String(f.severity || '').toUpperCase() !== sevFilter) return false;
+      if (!query) return true;
+      const haystack = `${f.title || ''} ${f.id || ''} ${f.category || ''} ${f.cwe || ''} ${f.description || ''} ${f.explanation || ''} ${f.parameter || ''} ${f.affectedUrl || ''}`.toLowerCase();
+      return haystack.includes(query);
+    });
+
+    if (countBadge) {
+      const total = currentSecurityFindings.length;
+      const isFiltered = Boolean(query) || sevFilter !== 'ALL' || triageMode !== 'ALL';
+      countBadge.textContent = isFiltered
+        ? `${visible.length} of ${total} Finding${total === 1 ? '' : 's'}`
+        : `${total} Finding${total === 1 ? '' : 's'}`;
+      countBadge.className = `badge ${visible.length === 0 ? 'badge-emerald' : 'badge-neutral'}`;
     }
+
+    findingsList.innerHTML = '';
+    if (visible.length === 0) {
+      const emptyMsg = currentSecurityFindings.length === 0
+        ? 'No security vulnerabilities or mixed-content risks detected for this session.'
+        : 'No findings match the active search, severity, or triage filter.';
+      findingsList.innerHTML = `<div class="empty-state" style="padding: 24px;">${emptyMsg}</div>`;
+      return;
+    }
+
+    visible.forEach(f => {
+      const item = document.createElement('div');
+      item.className = 'finding-item';
+
+      let sevBadge = 'badge-amber';
+      if (f.severity === 'CRITICAL' || f.severity === 'HIGH') sevBadge = 'badge-rose';
+      else if (f.severity === 'LOW') sevBadge = 'badge-cyan';
+      else if (f.severity === 'INFO') sevBadge = 'badge-neutral';
+
+      const tierTag = f.bountyTriage && f.bountyTriage.tier === 'TIER_1_SUBMITTABLE_LEAD'
+        ? '<span class="badge badge-rose" style="font-size: 9.5px;">T1 Lead</span>'
+        : (f.bountyTriage && f.bountyTriage.tier === 'TIER_2_MANUAL_VERIFY'
+          ? '<span class="badge badge-amber" style="font-size: 9.5px;">T2 Verify</span>'
+          : '');
+
+      item.innerHTML = `
+        <div class="finding-header">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="finding-title">${escapeHtml(f.title)}</span>
+            <span class="badge ${sevBadge}">${escapeHtml(f.severity)}</span>
+            ${tierTag}
+            <span class="badge badge-slate" style="font-size: 10px;">${escapeHtml(f.category)}</span>
+            ${f.scoreDeduction > 0 ? `<span class="badge badge-rose" style="font-size: 10px;">-${f.scoreDeduction} pts</span>` : ''}
+          </div>
+          <span style="font-size: 11px; color: var(--accent); font-family: var(--font-mono);">Inspect &rarr;</span>
+        </div>
+        <div class="finding-desc">${escapeHtml(f.description || f.explanation || '')}</div>
+        <div style="display: flex; gap: 12px; font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 4px;">
+          <span>Scope: ${escapeHtml(f.resourceScope || 'MAIN_DOCUMENT')}</span>
+          <span>Party: ${escapeHtml(f.partyScope || 'FIRST_PARTY')}</span>
+          ${f.resourceType ? `<span>Type: ${escapeHtml(f.resourceType)}</span>` : ''}
+        </div>
+      `;
+      item.addEventListener('click', () => showFindingModal(f));
+      findingsList.appendChild(item);
+    });
+  };
+
+  if (searchInput && !searchInput._uwBound) {
+    searchInput._uwBound = true;
+    searchInput.addEventListener('input', renderFilteredFindings);
   }
+  if (sevSelect && !sevSelect._uwBound) {
+    sevSelect._uwBound = true;
+    sevSelect.addEventListener('change', renderFilteredFindings);
+  }
+  if (triageSelect && !triageSelect._uwBound) {
+    triageSelect._uwBound = true;
+    triageSelect.addEventListener('change', renderFilteredFindings);
+  }
+  renderFilteredFindings();
 
   // 10. Topbar Leak Badge
   const topbarLeakBadge = document.getElementById('topbarLeakBadge');
@@ -2693,6 +2752,81 @@ function renderLearnTab(filterQuery = '') {
 async function renderHistoryTab() {
   const rawSessions = await StorageManager.getAllSessions();
   const sessions = rawSessions.map(r => StorageManager.unwrapSnapshot(r));
+
+  // Offline HAR 1.2 / Snapshot Drag-and-Drop Importer (idempotent bind)
+  const dropzone = document.getElementById('offlineImportDropzone');
+  const fileInput = document.getElementById('offlineImportFileInput');
+  const importStatus = document.getElementById('offlineImportStatus');
+  if (dropzone && fileInput && !dropzone._uwBound) {
+    dropzone._uwBound = true;
+    const handleImportedFile = async (file) => {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const imported = HarImporter.loadSession(text);
+        if (!imported.id) imported.id = `import_${Date.now()}`;
+        currentSession = imported;
+        if (importStatus) {
+          const reqCount = imported.requests?.length || imported.stats?.totalRequests || 0;
+          importStatus.textContent = `Loaded ${file.name} (${reqCount} reqs)`;
+          importStatus.className = 'badge badge-emerald';
+        }
+        renderCurrentSession();
+      } catch (err) {
+        if (importStatus) {
+          importStatus.textContent = `Import failed: ${err?.message || 'Invalid file'}`;
+          importStatus.className = 'badge badge-rose';
+        }
+      }
+    };
+    dropzone.addEventListener('click', (e) => {
+      if (e.target !== fileInput) fileInput.click();
+    });
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleImportedFile(file);
+      fileInput.value = '';
+    });
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.style.borderColor = 'var(--accent)';
+    });
+    dropzone.addEventListener('dragleave', () => {
+      dropzone.style.borderColor = 'var(--border)';
+    });
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.style.borderColor = 'var(--border)';
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleImportedFile(file);
+    });
+  }
+
+  // Zero-dependency SVG Historical Security Score Trend Chart
+  const trendChartEl = document.getElementById('historyTrendChart');
+  if (trendChartEl) {
+    const chronological = [...sessions]
+      .sort((a, b) => (a.startTime || 0) - (b.startTime || 0))
+      .slice(-12);
+    const trendPoints = chronological.map(s => {
+      try {
+        const sCookies = (s.runtime && s.runtime.storage && s.runtime.storage.cookies) || [];
+        const r = SecurityAnalyzer.analyze(s, sCookies);
+        return typeof r.score === 'number'
+          ? {
+              label: s.primaryDomain || new Date(s.startTime || Date.now()).toLocaleDateString(),
+              score: r.score,
+              grade: r.grade || 'N/A',
+              bugs: r.runtimeBugs?.stats?.totalBugs || 0
+            }
+          : null;
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    trendChartEl.innerHTML = renderTrendChartSvg(trendPoints);
+  }
+
   const container = document.getElementById('historyTableContainer');
   if (container) {
     container.innerHTML = '';
