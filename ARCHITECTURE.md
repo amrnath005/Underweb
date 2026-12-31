@@ -23,10 +23,10 @@ Underweb is architected as a modular, event-driven, multi-tier inspection system
 |                                    BACKGROUND SERVICE WORKER                                       |
 |                                                                                                    |
 |   +-----------------------+     +------------------------+     +-------------------------------+   |
-|   | chrome.webRequest     |     | Session & Tab Manager  |     | chrome.debugger (CDP Engine)  |   |
-|   | - Remote IPs & Ports  |     | - Tab State Lifecycle  |     | - TLS Cipher & Cert Details   |   |
-|   | - Headers (CSP, HSTS) | --> | - Ring Buffer Storage  | <-- | - WebSocket Frame Capture     |   |
-|   | - Timing & Sizes      |     | - Session Snapshotting |     | - Precise DevTools Timelines  |   |
+|   | chrome.webRequest     |     | Session & Origin Engine  |     | MV3 DevTools Panel          |   |
+|   | - Remote IPs & Ports  |     | - Tab State Lifecycle    |     | - network.onRequestFinished |   |
+|   | - Headers (CSP, HSTS) | --> | - OriginReconAggregator  | <-- | - Non-XHR Body Capture      |   |
+|   | - Timing & Sizes      |     | - IndexedDB Snapshots    |     | - Redacted HAR Telemetry    |   |
 |   +-----------------------+     +------------------------+     +-------------------------------+   |
 |                                             |                                                      |
 |                   +-------------------------+-------------------------+                            |
@@ -64,19 +64,32 @@ Underweb is architected as a modular, event-driven, multi-tier inspection system
 ```
 Underweb/
 ├── manifest.json
+├── package.json
 ├── README.md
-├── PROJECT_SPEC.md
 ├── ARCHITECTURE.md
-├── IMPLEMENTATION_PLAN.md
 ├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── CODE_OF_CONDUCT.md
+├── SECURITY.md
+├── docs/                             # Complete technical specs & verified MODULE_INDEX.md
+│   ├── README.md
+│   ├── MODULE_INDEX.md
+│   ├── PROJECT_SPEC.md
+│   ├── IMPLEMENTATION_PLAN.md
+│   ├── DETECTION_ENGINE.md
+│   ├── NETWORK_ENGINE.md
+│   ├── GRAPH_ALGORITHMS.md
+│   ├── SECURITY_MODEL.md
+│   └── PRIVACY_MODEL.md
 │
-├── src/
-│   ├── background/
+├── src/                              # 139 modular files across 13 directories
+│   ├── background/                   # 4 files
 │   │   ├── service-worker.js         # Central background coordinator, MV3 lifecycle handler
-│   │   ├── message-router.js         # Type-safe dispatching between popup, content, dashboard
-│   │   └── session-manager.js        # Tab session state, ring buffer management, history cache
+│   │   ├── message-router.js         # Action dispatching incl. CONTENT_ & DEVTOOLS_BODY_TELEMETRY
+│   │   ├── origin-recon-aggregator.js# Same-origin accumulation across full-page navigations
+│   │   └── session-manager.js        # Tab session state, ring buffers & quota compaction
 │   │
-│   ├── content/
+│   ├── content/                      # 2 files
 │   │   ├── content.js                # Isolated world content script initializer
 │   │   ├── dom-analyzer.js           # Structural DOM signals, meta tags, framework attributes
 │   │   ├── page-analyzer.js          # Injected MAIN world runtime explorer (window globals, prototypes)

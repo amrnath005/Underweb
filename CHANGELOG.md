@@ -4,7 +4,63 @@ All notable changes to the **Underweb** project will be documented in this file.
 
 ---
 
-## [1.3.0] - 2026-10-09
+## [1.4.0] - 2026-12-31
+
+### Fixed
+- **Dashboard Runtime & Self-Security Audit**:
+  - Removed 7 accidentally duplicated `gql.sdl` blocks inside non-GraphQL render functions in `dashboard.js` that could throw `ReferenceError: gql is not defined`.
+  - Upgraded `escapeHtml()` to escape single quotes (`&#39;`) and coerce non-strings safely, moved escaping/URL/CSV helpers into `src/ui/dashboard/panels/format-utils.js`, escaped remaining unescaped `innerHTML` interpolations across `dashboard.js` (`firstContactList`, `infraPipelineContainer`, `cookieIssuesContainer`, `permissionsContainer`, `trackersContainer`, `parameterTbody`, `postMessageListenersTbody`, `apiListContainer`, `learnGrid`).
+  - Neutralized CSV formula-injection prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) and doubled embedded quotes in `buildNetworkCsv()`.
+
+### Added
+- **Headless CI CLI & HAR 1.2 Importer (`bin/underweb-cli.js`, `src/security/har-importer.js`)**:
+  - Zero-dependency CLI supporting `--input <file.har|snapshot.json>`, `--baseline <path>`, `--scope <rules>`, `--format <summary|markdown|sarif|json>`, `--output <path>`, and `--fail-on <CRITICAL|HIGH|MEDIUM|LOW|NONE>` with non-zero CI exit codes on threshold or baseline `FAIL_REGRESSION`.
+- **Dashboard Panel Modularization (`src/ui/dashboard/panels/`)**:
+  - Extracted `format-utils.js`, `export-utils.js`, and `core-panels.js` (registered in Edge and Firefox packagers).
+- **Real-Browser Smoke Test & Release Pipeline**:
+  - Added `tests/browser-smoke.mjs` (`npm run smoke`) verifying live Chromium/Edge headless DOM rendering for `dashboard.html` and `popup.html`.
+  - Added `.github/workflows/release.yml` (publishes Edge & Firefox ZIPs on `v*` tags), MIT `LICENSE`, and `docs/STORE_LISTING.md`.
+  - Added **Suite 54** (`tests/suite54-cli-escaping.test.js`) testing escaping, CSV neutralization, `HarImporter`, and end-to-end CLI exit codes.
+  - Synchronized version to `1.4.0` across `manifest.json`, `package.json`, `HarExporter`, `SarifGenerator`, `BountyReportBuilder`, `BountyReportGenerator`, and tests.
+- **Repository & Documentation Organization**:
+  - Moved 7 internal technical spec documents into `docs/` (`DETECTION_ENGINE.md`, `GRAPH_ALGORITHMS.md`, `IMPLEMENTATION_PLAN.md`, `NETWORK_ENGINE.md`, `PRIVACY_MODEL.md`, `PROJECT_SPEC.md`, `SECURITY_MODEL.md`).
+  - Added `docs/README.md` documentation hub and verified `docs/MODULE_INDEX.md` covering all `139` `src/` files, `42` security categories, `20` dashboard panels, `11` hardening targets, and `26` test modules.
+  - Refreshed `README.md`, `ARCHITECTURE.md`, and `CHANGELOG.md` to match the live codebase (`1205` passing assertions).
+- **Dashboard, Popup & DevTools UI Organization**:
+  - Grouped the flat 20-panel Dashboard sidebar into 5 logical sections (`Core Recon`, `Security & Bugs`, `APIs & Supply Chain`, `Auth, Storage & Origin`, `History & Defense`) with count badges, sticky `#sidebarFilterInput` search (`Escape` clears), left-accent active highlight, ultrawide max-width panel centering, and responsive topbar wrapping.
+  - Extracted inline styles from `devtools-panel.html` into `devtools-panel.css` (registered in Edge/Firefox packagers) and moved popup inline alert/layout styles into semantic classes in `popup.css`.
+- **JS AST Auditing Expansion (`JsAstAuditor` — Suite 53a)**:
+  - Surfaced 4 previously-silent `JsAstEngine` rules as first-class `FindingModel` findings with `line:column` and `taintTrace`: `AST_DYNAMIC_EVAL_TAINTED`, `AST_DOM_XSS_UNSANITIZED`, `AST_OPEN_REDIRECT_TAINTED`, `AST_PROTOTYPE_DYNAMIC_KEY`.
+  - Added 5 static JS/source-map checks: `JS_AST_POSTMESSAGE_MISSING_ORIGIN_CHECK`, `JS_AST_INSECURE_STORAGE_TOKEN`, `JS_AST_INSECURE_RANDOMNESS`, `JS_AST_REDOS_RISK_REGEX`, and `JS_AST_SOURCEMAP_INTERNAL_COMMENTS`.
+- **CI-Grade SARIF 2.1.0 & Quality Gate (`SarifGenerator` — Suite 53b)**:
+  - Added `properties['security-severity']`, `external/cwe/*` tags, `helpUri`, `help.markdown`, FNV-1a `partialFingerprints.primaryLocationLineHash`, multi-hop `codeFlows`, `fixes`, and `SarifGenerator.buildCiSummary()`.
+- **Expanded Hardening Packs (`HardeningPackGenerator` — Suite 53c)**:
+  - Added **Django** (`security_settings.py`), **Apache** (`underweb-security.htaccess`), and **GitHub Actions CI Gate** (`underweb-security-gate.yml`) templates (11 total).
+- **Regression Gating & Drift Diffing (`SessionDiffEngine` v2 — Suite 53d)**:
+  - Added `headerRegressions`, `bugDelta`, `leakDelta`, `graphqlDrift`, `sriRegressions`, and `gateStatus` (`FAIL_REGRESSION` | `WARN_DRIFT` | `PASS`), rendered in Tab 18.
+
+---
+
+## [1.3.0] — Latest Pushed Milestones (`5667cc9`, `8063c28`, `7e5117d`, `7e9f5cb`, `47d29a8`)
+
+### Added
+- **Live Runtime Bug & Error Capture (`RuntimeBugAnalyzer` — Category 42, `5667cc9`)**:
+  - Read-only listeners in `page-analyzer.js` → `content.js` → `message-router.js` → `session-manager.js` → `origin-recon-aggregator.js` for uncaught JS exceptions, unhandled Promise rejections, broken DOM/dangling third-party `<script>` loads (`CWE-829`), and non-recursive `console.error` captures, plus HTTP `4xx`/`5xx`/`status=0` analysis.
+  - Added Tab 05 **Live Runtime Bugs, Errors & Failed HTTP (`4xx/5xx`)** card, `priorityOrder` (`P0`–`P3`), `Copy Fix` button, `Verify Fix` box, and fixed unescaped HTML rendering on `f.remediation` / `f.limitations`.
+- **`LeakDetector` v2 & `SensitiveSchemaProfiler` v2 (`5667cc9`)**:
+  - Exact `line:column` tracking, 15+ additional cloud/AI/CI/webhook token detectors, Discord/JWT false-positive fix, Shannon-entropy generic secret detector, debug-mode/framework-debugger detection, RFC1918 private IP URL detection, and expanded ORM/Go/Rails/GraphQL stack trace patterns.
+  - Expanded `PlainEnglishTranslator` v2 (30+ specific rules), stack-aware `RemediationBlueprint` v2, and `SeniorChainReasoner` Chains 6–8 (8 total).
+- **MV3 DevTools Panel, GraphQL SDL Synthesizer, Popup Actions & Script Drift (`8063c28`)**:
+  - Fixed IndexedDB `StorageManager.unwrapSnapshot()` bug and added `/{id}`/`/{uuid}` normalized cross-tab correlation.
+  - Added MV3 `devtools_page` panel (`DEVTOOLS_BODY_TELEMETRY`) to capture non-XHR response bodies.
+  - Added popup `TIER_1` Signal Lead badge + `Copy URLs`, `Export HAR 1.2`, and `Rescan Tab`.
+  - Added `GraphqlHarvester.generateSdl()` / `compareSchemas()` and fixed selection-field extraction.
+  - Added Chart.js (`CVE-2020-7746`), Quill (`CVE-2025-15056`), and Swiper (`CVE-2026-27212`) advisories and third-party script/version drift tracking.
+  - Added `tests/e2e-suite51.test.js` and fixed `test-runner.js` `suite()` promise return handling.
+- **Semgrep-Style JS AST, Nuclei-Style Templates, Hardening Packs & 20-Panel Suite (`47d29a8`–`7e5117d`)**:
+  - Added `JsAstEngine`, `CrossChunkLinker`, `BundleStreamScanner`, `TemplateEngine`, `ReconIntelligencePack`, `HardeningPackGenerator`, `BaaSEnvAuditor`, `SeniorChainReasoner`, `OriginReconAggregator`, `BountyTriageFilter`, `ScopeManager`, `HarExporter`, and `LocalLabMode`.
+
+### Earlier [1.3.0] Foundation - 2026-10-09
 
 ### Added
 - **Bug Bounty & In-Flight Secret Scanner (`LeakDetector`)**:

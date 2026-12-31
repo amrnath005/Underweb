@@ -297,3 +297,52 @@ body {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Organized Popup Status & Alert Helpers */
+.site-status-wrap,
+.section-title-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.popup-leak-badge {
+  display: none;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.fraud-alert-banner {
+  display: none;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #ef4444;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.fraud-alert-head {
+  font-weight: 700;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.fraud-alert-badge {
+  font-size: 9.5px;
+}
+
+.fraud-alert-message {
+  margin-top: 3px;
+  color: var(--text-primary);
+}
+
+.popup-findings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}

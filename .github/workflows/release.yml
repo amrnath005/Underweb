@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build, Verify & Publish Extension Packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run unit & E2E test suite
+        run: node tests/test-runner.js
+
+      - name: Validate technology signatures
+        run: node scripts/validate-signature.js
+
+      - name: Build Microsoft Edge MV3 package
+        run: node scripts/build-edge-package.js
+
+      - name: Build Mozilla Firefox MV3 package
+        run: node scripts/build-firefox-package.js
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/Underweb-Edge.zip
+            dist/Underweb-Firefox.zip

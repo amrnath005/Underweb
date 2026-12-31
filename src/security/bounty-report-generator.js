@@ -280,7 +280,7 @@ export class BountyReportGenerator {
     const method = (finding.method || 'GET').toUpperCase();
 
     let curl = `curl -i -s -k -X ${method} "${targetUrl}"`;
-    curl += ` \\\n  -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Underweb-Audit/1.3.0"`;
+    curl += ` \\\n  -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Underweb-Audit/1.4.0"`;
     curl += ` \\\n  -H "Accept: */*"`;
 
     if (finding.category === 'AUTH_TOKEN' && finding.rawSecret) {

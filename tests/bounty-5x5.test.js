@@ -2,7 +2,7 @@
 // Automated QA Suite 49:
 // - Track 1: Rendered documentHtml capture, 128KB API buffer & sourceMapContents hydration
 // - Track 2: CrossChunkLinker & Webpack sequence-call / dangerouslySetInnerHTML AST linking
-// - Track 3: Signal-First BountyTriageFilter & BountyReportBuilder v1.3.0 version/SARIF sync
+// - Track 3: Signal-First BountyTriageFilter & BountyReportBuilder v1.4.0 version/SARIF sync
 // - Track 4: Program ScopeManager, HAR 1.2 Proxy Exporter & Auto Same-Apex Role Correlation
 
 import { TabSession } from '../src/background/session-manager.js';
@@ -106,8 +106,8 @@ export function runBounty5x5Tests(suite, assert) {
 
     const md = BountyReportBuilder.toMarkdown(mixedFindings[3], { targetUrl: 'https://app.target.com/' });
     const sarif = BountyReportBuilder.toSarif([mixedFindings[3]], { targetUrl: 'https://app.target.com/' });
-    assert(md.includes('(v1.3.0)'), 'BountyReportBuilder Markdown reports synced v1.3.0 version');
-    assert(sarif.runs[0].tool.driver.version === '1.3.0' && sarif.runs[0].results[0].locations[0].physicalLocation.region.startLine === 42, 'BountyReportBuilder SARIF uses v1.3.0 and finding startLine 42');
+    assert(md.includes('(v1.4.0)'), 'BountyReportBuilder Markdown reports synced v1.4.0 version');
+    assert(sarif.runs[0].tool.driver.version === '1.4.0' && sarif.runs[0].results[0].locations[0].physicalLocation.region.startLine === 42, 'BountyReportBuilder SARIF uses v1.4.0 and finding startLine 42');
   });
 
   // Track 4: ScopeManager, HarExporter 1.2 & Field-Level Multi-Role Schema Diff + Pipeline

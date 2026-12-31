@@ -225,7 +225,31 @@ export class PlainEnglishTranslator {
       };
     }
 
-    if (id.includes('COOKIE') || cwe === 'CWE-1004' || id.includes('LOCALSTORAGE') || cat === 'STORAGE') {
+    if (id === 'JS_AST_INSECURE_RANDOMNESS') {
+      return {
+        whatIsOpen: 'A security-named token, OTP, or nonce uses predictable `Math.random()` instead of a cryptographic generator.',
+        hackerAngle: 'Predictable random numbers make guessing session IDs, reset tokens, or nonces dramatically easier than true randomness.',
+        simpleFix: 'Replace `Math.random()` with `crypto.randomUUID()` or `crypto.getRandomValues()`.'
+      };
+    }
+
+    if (id === 'JS_AST_REDOS_RISK_REGEX') {
+      return {
+        whatIsOpen: 'A regular expression contains nested repeating groups (like `(a+)+`) that can backtrack exponentially.',
+        hackerAngle: 'Sending one oddly crafted long string can freeze a visitor’s browser tab or tie up a Node.js server CPU.',
+        simpleFix: 'Flatten overlapping nested quantifiers, cap input lengths before matching, or switch to a linear-time matcher (RE2).'
+      };
+    }
+
+    if (id === 'JS_AST_SOURCEMAP_INTERNAL_COMMENTS') {
+      return {
+        whatIsOpen: 'Public source maps exposed internal developer comments mentioning unfinished auth or security work.',
+        hackerAngle: 'Comments like `// TODO: fix auth bypass` point attackers straight at fragile areas without guessing.',
+        simpleFix: 'Block public `.js.map` downloads on your CDN/server and resolve security TODO/FIXME items before shipping.'
+      };
+    }
+
+    if (id === 'JS_AST_INSECURE_STORAGE_TOKEN' || id.includes('COOKIE') || cwe === 'CWE-1004' || id.includes('LOCALSTORAGE') || cat === 'STORAGE') {
       return {
         whatIsOpen: 'Session cookies or login tokens sit where browser JavaScript can read them (`localStorage` or missing `HttpOnly`).',
         hackerAngle: 'If any malicious script ever runs on your page, it can immediately copy those tokens to hijack user accounts.',

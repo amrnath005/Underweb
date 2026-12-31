@@ -23,6 +23,8 @@ export class HardeningPackGenerator {
       else if (techNames.some(n => n.includes('vercel')) || headers['x-vercel-id']) platform = 'vercel';
       else if (techNames.some(n => n.includes('netlify')) || headers['x-nf-request-id']) platform = 'netlify';
       else if (techNames.some(n => n.includes('express'))) platform = 'express';
+      else if (techNames.some(n => n.includes('django'))) platform = 'django';
+      else if (techNames.some(n => n.includes('apache'))) platform = 'apache';
       else platform = 'nginx';
     }
 
@@ -213,6 +215,90 @@ export class HardeningPackGenerator {
           setters,
           '  next();',
           '}'
+        ].join('\n')
+      };
+    }
+
+    if (platform === 'django') {
+      return {
+        platform: 'Django',
+        filename: 'security_settings.py',
+        language: 'python',
+        missingControls,
+        content: [
+          '# Underweb Auto-Generated Django Production Security Settings',
+          'DEBUG = False',
+          'SECURE_SSL_REDIRECT = True',
+          'SECURE_HSTS_SECONDS = 31536000',
+          'SECURE_HSTS_INCLUDE_SUBDOMAINS = True',
+          'SECURE_HSTS_PRELOAD = True',
+          'SECURE_CONTENT_TYPE_NOSNIFF = True',
+          'SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"',
+          'SESSION_COOKIE_HTTPONLY = True',
+          'SESSION_COOKIE_SECURE = True',
+          'SESSION_COOKIE_SAMESITE = "Lax"',
+          'CSRF_COOKIE_SECURE = True',
+          'CSRF_COOKIE_SAMESITE = "Lax"',
+          'X_FRAME_OPTIONS = "SAMEORIGIN"',
+          '# With django-csp installed:',
+          'CSP_DEFAULT_SRC = ("\'self\'",)',
+          'CSP_SCRIPT_SRC = ("\'self\'",)',
+          'CSP_OBJECT_SRC = ("\'none\'",)',
+          'CSP_BASE_URI = ("\'self\'",)',
+          'CSP_FRAME_ANCESTORS = ("\'self\'",)'
+        ].join('\n')
+      };
+    }
+
+    if (platform === 'apache') {
+      const apacheLines = [
+        '# Underweb Auto-Generated Apache Security Hardening (.htaccess / httpd.conf)',
+        '<IfModule mod_headers.c>'
+      ];
+      finalEntries.forEach(([k, v]) => {
+        apacheLines.push(`    Header always set ${k} "${v.replace(/"/g, '\\"')}"`);
+      });
+      apacheLines.push('</IfModule>');
+      return {
+        platform: 'Apache',
+        filename: 'underweb-security.htaccess',
+        language: 'apache',
+        missingControls,
+        content: apacheLines.join('\n')
+      };
+    }
+
+    if (platform === 'github-actions-ci') {
+      return {
+        platform: 'GitHub Actions CI Gate',
+        filename: 'underweb-security-gate.yml',
+        language: 'yaml',
+        missingControls,
+        content: [
+          'name: Underweb Security Gate',
+          'on:',
+          '  pull_request:',
+          '  push:',
+          '    branches: [ main ]',
+          'permissions:',
+          '  security-events: write',
+          '  contents: read',
+          'jobs:',
+          '  underweb-audit:',
+          '    runs-on: ubuntu-latest',
+          '    steps:',
+          '      - uses: actions/checkout@v4',
+          '      - uses: actions/setup-node@v4',
+          '        with:',
+          '          node-version: 20',
+          '      - name: Upload Underweb SARIF 2.1.0',
+          '        if: hashFiles("reports/underweb.sarif") != ""',
+          '        uses: github/codeql-action/upload-sarif@v3',
+          '        with:',
+          '          sarif_file: reports/underweb.sarif',
+          '      - name: Fail PR on HIGH or CRITICAL findings',
+          '        run: |',
+          '          node -e "import fs from \'fs\'; import { SarifGenerator } from \'./src/security/sarif-generator.js\'; const s = JSON.parse(fs.readFileSync(\'reports/underweb.sarif\', \'utf8\')); const findings = (s.runs?.[0]?.results || []).map(r => ({ id: r.ruleId, severity: r.properties?.underwebSeverity || \'LOW\', title: r.message?.text })); const gate = SarifGenerator.buildCiSummary(findings, { failOn: \'HIGH\' }); console.log(gate); process.exit(gate.exitCode);"'
         ].join('\n')
       };
     }

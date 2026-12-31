@@ -19,6 +19,18 @@ const OBFUSCATION_PATTERNS = [
 const HIDDEN_ROUTE_REGEX = /["'`](\/(?:(?:admin|internal|debug|graphql|swagger|metrics|actuator)(?:\/[a-z0-9_/-]+)?|(?:v[1-9]|api)\/[a-z0-9_/-]+))["'`]/gi;
 const FEATURE_FLAG_REGEX = /\b(isAdmin|isSuperAdmin|enableDebug|debugMode|betaFeatures|featureFlags|bypassAuth|internalOnly)\b\s*[:=]\s*(true|false|!0|!1)/gi;
 
+const INSECURE_STORAGE_KEY_RE = /(?:localStorage|sessionStorage)\.setItem\s*\(\s*["'`]([^"'`]*(?:token|jwt|auth|session|secret|api[_-]?key|password|access_?key|refresh_?token)[^"'`]*)["'`]/gi;
+const INSECURE_RANDOM_RE = /\b(?:const|let|var)?\s*([a-zA-Z0-9_$]*(?:token|nonce|otp|csrf|session|secret|password|salt|verifyCode|authKey)[a-zA-Z0-9_$]*)\s*[:=][^;\n]{0,80}Math\.random\s*\(\s*\)/gi;
+const REDOS_NESTED_QUANTIFIER_RE = /\/(?![/*])[^/\n]{0,60}\((?:[^()\n\\]|\\.)*[+*](?:[^()\n\\]|\\.)*\)[+*{]/g;
+const POSTMSG_HANDLER_RE = /addEventListener\s*\(\s*["']message["']\s*,\s*(?:function\s*\w*\s*)?\(([^)]{1,40})\)\s*(?:=>)?\s*\{/gi;
+const SOURCEMAP_SECURITY_COMMENT_RE = /\/\/\s*(TODO|FIXME|HACK|XXX|TEMP)\b[^\n]{0,120}\b(?:auth|security|bypass|secret|password|token|vuln|xss|csrf|sql|admin|cors|sanitize|hack|debug|remove\s+before\s+prod)/gi;
+
+function computeLineCol(text = '', idx = 0) {
+  if (!text || idx <= 0) return { line: 1, column: 1 };
+  const parts = text.slice(0, idx).split('\n');
+  return { line: parts.length, column: (parts[parts.length - 1] || '').length + 1 };
+}
+
 export class JsAstAuditor {
   /**
    * Audit JavaScript snippets, source maps, and runtime DOM script inventory.
@@ -70,7 +82,17 @@ export class JsAstAuditor {
     const decodedStrings = [];
     const taintFlows = [];
     const astRuleHits = [];
+    const staticBugHits = [];
     const seenFlags = new Set();
+    const seenBugKeys = new Set();
+
+    const recordStaticBug = (hit) => {
+      const k = `${hit.kind}:${hit.source}:${hit.line}:${hit.detail}`;
+      if (!seenBugKeys.has(k) && staticBugHits.length < 60) {
+        seenBugKeys.add(k);
+        staticBugHits.push(hit);
+      }
+    };
 
     // Include compact extracted routes & lazy import() chunks from full-length BundleStreamScanner passes
     if (Array.isArray(runtime.bundleArtifacts)) {
@@ -145,6 +167,60 @@ export class JsAstAuditor {
           });
         }
       }
+
+      // 4. Static Security Smells & Logic Bugs (with exact 1-based line:column)
+      // 4a. Sensitive tokens persisted into localStorage/sessionStorage
+      INSECURE_STORAGE_KEY_RE.lastIndex = 0;
+      let stMatch;
+      while ((stMatch = INSECURE_STORAGE_KEY_RE.exec(code)) !== null) {
+        const loc = computeLineCol(code, stMatch.index);
+        recordStaticBug({ kind: 'INSECURE_STORAGE_TOKEN', source, line: loc.line, column: loc.column, detail: stMatch[1] });
+      }
+
+      // 4b. Weak PRNG (Math.random) used for tokens/nonces/OTPs/secrets
+      INSECURE_RANDOM_RE.lastIndex = 0;
+      let randMatch;
+      while ((randMatch = INSECURE_RANDOM_RE.exec(code)) !== null) {
+        const loc = computeLineCol(code, randMatch.index);
+        recordStaticBug({ kind: 'INSECURE_RANDOMNESS', source, line: loc.line, column: loc.column, detail: randMatch[1] });
+      }
+
+      // 4c. Nested-quantifier ReDoS risk inside literal regexes
+      if (code.length <= 200000) {
+        REDOS_NESTED_QUANTIFIER_RE.lastIndex = 0;
+        let rdMatch;
+        while ((rdMatch = REDOS_NESTED_QUANTIFIER_RE.exec(code)) !== null) {
+          const sample = rdMatch[0];
+          // Filter out obvious division or comment sequences
+          if (sample.includes('*/') || sample.includes(' ') && sample.length > 50) continue;
+          const loc = computeLineCol(code, rdMatch.index);
+          recordStaticBug({ kind: 'REDOS_RISK_REGEX', source, line: loc.line, column: loc.column, detail: sample.slice(0, 70) });
+        }
+      }
+
+      // 4d. Static postMessage listener missing origin verification
+      POSTMSG_HANDLER_RE.lastIndex = 0;
+      let pmMatch;
+      while ((pmMatch = POSTMSG_HANDLER_RE.exec(code)) !== null) {
+        const paramName = (pmMatch[1] || 'event').split(',')[0].trim();
+        const bodyWindow = code.slice(pmMatch.index, Math.min(code.length, pmMatch.index + 550));
+        const readsData = new RegExp(`\\b${paramName.replace(/[^a-zA-Z0-9_$]/g, '')}\\.data\\b`).test(bodyWindow);
+        const checksOrigin = new RegExp(`\\b${paramName.replace(/[^a-zA-Z0-9_$]/g, '')}\\.origin\\b`).test(bodyWindow);
+        if (readsData && !checksOrigin) {
+          const loc = computeLineCol(code, pmMatch.index);
+          recordStaticBug({ kind: 'POSTMESSAGE_NO_ORIGIN', source, line: loc.line, column: loc.column, detail: `${paramName}.data without ${paramName}.origin check` });
+        }
+      }
+
+      // 4e. SourceMap internal security/auth TODO/FIXME/HACK comments
+      if (source.startsWith('sourcemap:')) {
+        SOURCEMAP_SECURITY_COMMENT_RE.lastIndex = 0;
+        let cMatch;
+        while ((cMatch = SOURCEMAP_SECURITY_COMMENT_RE.exec(code)) !== null) {
+          const loc = computeLineCol(code, cMatch.index);
+          recordStaticBug({ kind: 'SOURCEMAP_SECURITY_COMMENT', source, line: loc.line, column: loc.column, detail: cMatch[0].slice(0, 120) });
+        }
+      }
     }
 
     const hiddenRoutes = Array.from(hiddenRoutesSet).slice(0, 100);
@@ -213,6 +289,184 @@ export class JsAstAuditor {
       }));
     }
 
+    // Surface the 4 Semgrep-style AST taint rules that previously sat silent inside astRuleHits
+    const emitAstRule = (ruleId, category, severity, cvss, cwe, explanation, remediation) => {
+      const hit = astRuleHits.find(h => h.ruleId === ruleId);
+      if (!hit) return;
+      findings.push(FindingModel.normalize({
+        id: ruleId,
+        title: hit.title,
+        category,
+        severity,
+        confidence: CONFIDENCE_LEVELS.HIGH,
+        verificationStatus: VERIFICATION_STATUS.OBSERVED,
+        affectedUrl: hit.scriptUrl || targetUrl,
+        parameter: hit.sink || hit.source,
+        line: hit.line,
+        column: hit.column,
+        taintTrace: hit.trace || `${hit.source} -> ${hit.sink}`,
+        evidence: `${hit.trace || `${hit.source} -> ${hit.sink}`} at ${hit.scriptUrl || targetUrl}:${hit.line}:${hit.column}${hit.snippet ? ` | ${hit.snippet}` : ''}`,
+        explanation,
+        remediation,
+        limitations: 'Intraprocedural/cross-chunk static AST flow analysis; manually confirm reachability with authorized input.',
+        cwe,
+        cvss
+      }));
+    };
+
+    emitAstRule(
+      'AST_DYNAMIC_EVAL_TAINTED',
+      FINDING_CATEGORIES.XSS,
+      SEVERITY_LEVELS.HIGH,
+      8.1,
+      'CWE-95',
+      'Structural AST analysis traced an untrusted client source directly into dynamic code execution (eval / Function) without sanitization.',
+      'Replace eval()/new Function() with strict JSON.parse() or explicit allowlisted dispatch tables.'
+    );
+    emitAstRule(
+      'AST_DOM_XSS_UNSANITIZED',
+      FINDING_CATEGORIES.XSS,
+      SEVERITY_LEVELS.HIGH,
+      7.4,
+      'CWE-79',
+      'Structural AST analysis traced an untrusted client source into an HTML/DOM sink (innerHTML, outerHTML, dangerouslySetInnerHTML, or dangerous attribute) without a sanitizer.',
+      'Use textContent instead of innerHTML, or sanitize required HTML strictly with DOMPurify.sanitize().'
+    );
+    emitAstRule(
+      'AST_OPEN_REDIRECT_TAINTED',
+      FINDING_CATEGORIES.ENDPOINT,
+      SEVERITY_LEVELS.MEDIUM,
+      5.4,
+      'CWE-601',
+      'Structural AST analysis traced an untrusted URL parameter/hash directly into a navigation sink without an origin/relative-path guard.',
+      'Verify redirect destinations start with a single "/" (not "//") or match an explicit trusted origin allowlist.'
+    );
+    emitAstRule(
+      'AST_PROTOTYPE_DYNAMIC_KEY',
+      FINDING_CATEGORIES.XSS,
+      SEVERITY_LEVELS.HIGH,
+      7.5,
+      'CWE-1321',
+      'Structural AST analysis detected an unguarded tainted dynamic property assignment risking client-side prototype pollution.',
+      'Reject __proto__, constructor, and prototype keys before dynamic assignment or use Map / Object.create(null).'
+    );
+
+    // Emit findings for new static bug & security-smell checks
+    const postMsgNoOrigin = staticBugHits.filter(h => h.kind === 'POSTMESSAGE_NO_ORIGIN');
+    if (postMsgNoOrigin.length > 0) {
+      const h = postMsgNoOrigin[0];
+      findings.push(FindingModel.normalize({
+        id: 'JS_AST_POSTMESSAGE_MISSING_ORIGIN_CHECK',
+        title: `Static AST: postMessage Handler Reads Data Without Checking event.origin (${postMsgNoOrigin.length})`,
+        category: FINDING_CATEGORIES.POSTMESSAGE,
+        severity: SEVERITY_LEVELS.HIGH,
+        confidence: CONFIDENCE_LEVELS.MEDIUM,
+        verificationStatus: VERIFICATION_STATUS.POTENTIAL,
+        affectedUrl: h.source.startsWith('http') ? h.source : targetUrl,
+        parameter: 'window.message',
+        line: h.line,
+        column: h.column,
+        evidence: `${h.detail} in ${h.source}:${h.line}:${h.column}`,
+        explanation: 'A static window.addEventListener("message") handler reads event.data without checking event.origin inside the handler body.',
+        remediation: 'Check `if (!TRUSTED_ORIGINS.has(event.origin)) return;` as the first line of every message listener.',
+        limitations: 'Static body window scan; origin validation may occur in an external helper function.',
+        cwe: 'CWE-345',
+        cvss: 6.5
+      }));
+    }
+
+    const storageTokens = staticBugHits.filter(h => h.kind === 'INSECURE_STORAGE_TOKEN');
+    if (storageTokens.length > 0) {
+      const h = storageTokens[0];
+      findings.push(FindingModel.normalize({
+        id: 'JS_AST_INSECURE_STORAGE_TOKEN',
+        title: `Static AST: Auth/Secret Key Written to Web Storage (${h.detail})`,
+        category: FINDING_CATEGORIES.STORAGE,
+        severity: SEVERITY_LEVELS.MEDIUM,
+        confidence: CONFIDENCE_LEVELS.HIGH,
+        verificationStatus: VERIFICATION_STATUS.OBSERVED,
+        affectedUrl: h.source.startsWith('http') ? h.source : targetUrl,
+        parameter: h.detail,
+        line: h.line,
+        column: h.column,
+        evidence: `Storage write for "${h.detail}" at ${h.source}:${h.line}:${h.column}`,
+        explanation: 'Code stores credential-named items inside localStorage or sessionStorage, making them readable by any JavaScript running on the origin.',
+        remediation: 'Store session tokens in HttpOnly; Secure; SameSite=Lax cookies rather than Web Storage.',
+        limitations: 'Static key-name inspection; verify whether the stored value is actually a live credential.',
+        cwe: 'CWE-922',
+        cvss: 5.3
+      }));
+    }
+
+    const weakRandom = staticBugHits.filter(h => h.kind === 'INSECURE_RANDOMNESS');
+    if (weakRandom.length > 0) {
+      const h = weakRandom[0];
+      findings.push(FindingModel.normalize({
+        id: 'JS_AST_INSECURE_RANDOMNESS',
+        title: `Static AST: Non-Cryptographic Math.random() Used for "${h.detail}"`,
+        category: FINDING_CATEGORIES.SESSION,
+        severity: SEVERITY_LEVELS.MEDIUM,
+        confidence: CONFIDENCE_LEVELS.MEDIUM,
+        verificationStatus: VERIFICATION_STATUS.OBSERVED,
+        affectedUrl: h.source.startsWith('http') ? h.source : targetUrl,
+        parameter: h.detail,
+        line: h.line,
+        column: h.column,
+        evidence: `Math.random() assigned to "${h.detail}" at ${h.source}:${h.line}:${h.column}`,
+        explanation: 'Math.random() is predictable and unsuitable for tokens, nonces, OTPs, CSRF keys, or session identifiers (CWE-338).',
+        remediation: 'Use `crypto.randomUUID()` or `crypto.getRandomValues(new Uint8Array(32))` for security-sensitive values.',
+        limitations: 'Static heuristic matching security-related variable names.',
+        cwe: 'CWE-338',
+        cvss: 5.3
+      }));
+    }
+
+    const redosHits = staticBugHits.filter(h => h.kind === 'REDOS_RISK_REGEX');
+    if (redosHits.length > 0) {
+      const h = redosHits[0];
+      findings.push(FindingModel.normalize({
+        id: 'JS_AST_REDOS_RISK_REGEX',
+        title: `Static AST: Potential ReDoS Nested-Quantifier Regex (${redosHits.length})`,
+        category: FINDING_CATEGORIES.ENDPOINT,
+        severity: SEVERITY_LEVELS.MEDIUM,
+        confidence: CONFIDENCE_LEVELS.MEDIUM,
+        verificationStatus: VERIFICATION_STATUS.POTENTIAL,
+        affectedUrl: h.source.startsWith('http') ? h.source : targetUrl,
+        parameter: 'RegExp',
+        line: h.line,
+        column: h.column,
+        evidence: `${h.detail} at ${h.source}:${h.line}:${h.column}`,
+        explanation: 'Nested quantifiers like `(a+)+` can trigger catastrophic backtracking (CWE-1333), freezing the browser main thread or Node event loop on crafted input.',
+        remediation: 'Rewrite regexes without overlapping nested quantifiers, bound input lengths first, or use linear-time matchers (RE2).',
+        limitations: 'Static syntax check; confirm input length limits and actual backtracking behavior safely in local unit tests.',
+        cwe: 'CWE-1333',
+        cvss: 5.0
+      }));
+    }
+
+    const smComments = staticBugHits.filter(h => h.kind === 'SOURCEMAP_SECURITY_COMMENT');
+    if (smComments.length > 0) {
+      const h = smComments[0];
+      findings.push(FindingModel.normalize({
+        id: 'JS_AST_SOURCEMAP_INTERNAL_COMMENTS',
+        title: `Source Map Exposes ${smComments.length} Internal Security/Auth TODO Comment(s)`,
+        category: FINDING_CATEGORIES.LEAKS,
+        severity: SEVERITY_LEVELS.LOW,
+        confidence: CONFIDENCE_LEVELS.HIGH,
+        verificationStatus: VERIFICATION_STATUS.OBSERVED,
+        affectedUrl: h.source,
+        parameter: 'sourceMapComment',
+        line: h.line,
+        column: h.column,
+        evidence: `${h.detail} (${h.source}:${h.line}:${h.column})`,
+        explanation: 'Publicly served source maps expose developer comments referencing unfinished auth/security work, workarounds, or known bugs.',
+        remediation: 'Remove public `.js.map` files from production CDNs/servers and resolve security TODO/FIXME notes before release.',
+        limitations: 'Observed in fetched unminified source map content.',
+        cwe: 'CWE-540',
+        cvss: 3.1
+      }));
+    }
+
     const lazyChunks = Array.from(lazyChunksSet).slice(0, 40);
 
     return {
@@ -223,6 +477,7 @@ export class JsAstAuditor {
       decodedStrings: decodedStrings.slice(0, 60),
       taintFlows: taintFlows.slice(0, 60),
       astRuleHits: astRuleHits.slice(0, 60),
+      staticBugHits: staticBugHits.slice(0, 60),
       crossChunkSummary: crossChunkIndex.summary,
       findings,
       stats: {
@@ -234,6 +489,12 @@ export class JsAstAuditor {
         decodedStringsCount: decodedStrings.length,
         taintFlowsCount: taintFlows.length,
         astRuleHitsCount: astRuleHits.length,
+        staticBugHitsCount: staticBugHits.length,
+        insecureStorageCount: storageTokens.length,
+        insecureRandomCount: weakRandom.length,
+        redosCount: redosHits.length,
+        unsafePostMessageCount: postMsgNoOrigin.length,
+        sourceMapCommentsCount: smComments.length,
         crossChunkLinkedCount: (crossChunkIndex.summary?.linkedSymbols || []).length
       }
     };

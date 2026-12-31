@@ -38,6 +38,9 @@ import { StorageManager } from '../../storage/indexeddb.js';
 import { TimeUtils } from '../../utils/time-utils.js';
 import { GraphExporter } from '../../architecture/graph-exporter.js';
 import { DEMO_SNAPSHOTS } from '../../../data/demo-snapshots.js';
+import { escapeHtml, downloadBlob } from './panels/format-utils.js';
+import { buildNetworkCsv, buildExecutiveMarkdown } from './panels/export-utils.js';
+import { renderApiList, renderLearnGrid } from './panels/core-panels.js';
 
 let currentTabId = null;
 let currentSession = null;
@@ -182,11 +185,40 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 function setupNavigation() {
   const navItems = document.querySelectorAll('.nav-item');
+  const navGroups = document.querySelectorAll('.nav-group');
+  const filterInput = document.getElementById('sidebarFilterInput');
+
+  if (filterInput && !filterInput._bound) {
+    filterInput._bound = true;
+    const applyFilter = () => {
+      const q = String(filterInput.value || '').trim().toLowerCase();
+      navItems.forEach(btn => {
+        const label = (btn.textContent || '').toLowerCase();
+        const match = !q || label.includes(q);
+        btn.style.display = match ? '' : 'none';
+      });
+      navGroups.forEach(grp => {
+        const anyVisible = Array.from(grp.querySelectorAll('.nav-item')).some(b => b.style.display !== 'none');
+        grp.style.display = anyVisible ? '' : 'none';
+      });
+    };
+    filterInput.addEventListener('input', applyFilter);
+    filterInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        filterInput.value = '';
+        applyFilter();
+      }
+    });
+  }
+
   navItems.forEach(item => {
     item.addEventListener('click', () => {
       const tabId = item.getAttribute('data-tab');
       navItems.forEach(n => n.classList.remove('active'));
       item.classList.add('active');
+      if (typeof item.scrollIntoView === 'function') {
+        item.scrollIntoView({ block: 'nearest' });
+      }
 
       document.querySelectorAll('.tab-panel').forEach(panel => {
         panel.classList.remove('active');
@@ -888,10 +920,7 @@ function renderInferredArchitecture(arch) {
   }
 }
 
-function escapeHtml(str) {
-  if (typeof str !== 'string') return String(str ?? '');
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+// escapeHtml imported from ./panels/format-utils.js (escapes &, <, >, ", ')
 
 function renderStackTab() {
   const container = document.getElementById('techStackGrid');
@@ -975,9 +1004,9 @@ function renderNetworkTab() {
     const step = document.createElement('div');
     step.className = 'first-contact-step';
     step.innerHTML = `
-      <span class="step-num">#${item.step} +${item.timeMs}ms</span>
-      <span class="step-host" title="${item.url}">${item.host}</span>
-      <span class="badge badge-slate">${item.category}</span>
+      <span class="step-num">#${escapeHtml(item.step)} +${escapeHtml(item.timeMs)}ms</span>
+      <span class="step-host" title="${escapeHtml(item.url)}">${escapeHtml(item.host)}</span>
+      <span class="badge badge-slate">${escapeHtml(item.category)}</span>
     `;
     fcContainer.appendChild(step);
   });
@@ -1014,12 +1043,12 @@ function renderInfrastructureTab(cdnInfo, hostInfo) {
     const card = document.createElement('div');
     card.className = 'infra-step-card';
     card.innerHTML = `
-      <div class="step-layer-num">0${step.layer}</div>
+      <div class="step-layer-num">0${escapeHtml(step.layer)}</div>
       <div class="step-info-col">
-        <span class="step-layer-title">${step.title}</span>
-        <span class="step-layer-detail">${step.detail}</span>
+        <span class="step-layer-title">${escapeHtml(step.title)}</span>
+        <span class="step-layer-detail">${escapeHtml(step.detail)}</span>
       </div>
-      <span class="badge badge-cyan">${step.badge}</span>
+      <span class="badge badge-cyan">${escapeHtml(step.badge)}</span>
     `;
     container.appendChild(card);
   });
@@ -1040,8 +1069,8 @@ function renderPrivacyTab(cookies) {
       privacy.cookies.issues.slice(0, 5).forEach(iss => {
         cookieContainer.innerHTML += `
           <div class="privacy-item">
-            <span><strong>${iss.cookie}:</strong> ${iss.issue}</span>
-            <span class="badge ${iss.severity === 'HIGH' ? 'badge-rose' : 'badge-amber'}">${iss.severity}</span>
+            <span><strong>${escapeHtml(iss.cookie)}:</strong> ${escapeHtml(iss.issue)}</span>
+            <span class="badge ${iss.severity === 'HIGH' ? 'badge-rose' : 'badge-amber'}">${escapeHtml(iss.severity)}</span>
           </div>
         `;
       });
@@ -1065,8 +1094,8 @@ function renderPrivacyTab(cookies) {
     privacy.browserApis.capabilities.forEach(cap => {
       permContainer.innerHTML += `
         <div class="privacy-item">
-          <span>${cap.name}</span>
-          <span class="badge ${cap.status === 'granted' ? 'badge-rose' : 'badge-slate'}">${cap.status}</span>
+          <span>${escapeHtml(cap.name)}</span>
+          <span class="badge ${cap.status === 'granted' ? 'badge-rose' : 'badge-slate'}">${escapeHtml(cap.status)}</span>
         </div>
       `;
     });
@@ -1082,8 +1111,8 @@ function renderPrivacyTab(cookies) {
       privacy.trackers.forEach(tr => {
         trContainer.innerHTML += `
           <div class="privacy-item">
-            <span>${tr.name} <span class="text-muted">(${tr.category})</span></span>
-            <span class="badge badge-amber">${tr.requestCount} requests</span>
+            <span>${escapeHtml(tr.name)} <span class="text-muted">(${escapeHtml(tr.category)})</span></span>
+            <span class="badge badge-amber">${escapeHtml(tr.requestCount)} requests</span>
           </div>
         `;
       });
@@ -2271,12 +2300,12 @@ function renderBugBountyTab(sec) {
         const catBadgeClass = p.category === 'IDOR_SINK' ? 'badge-rose' : p.category === 'SSRF_REDIRECT' ? 'badge-amber' : p.category === 'AUTH_TOKEN' ? 'badge-rose' : 'badge-cyan';
 
         tr.innerHTML = `
-          <td style="padding: 8px 12px;"><span class="badge ${catBadgeClass}">${p.category}</span></td>
+          <td style="padding: 8px 12px;"><span class="badge ${catBadgeClass}">${escapeHtml(p.category)}</span></td>
           <td style="padding: 8px 12px; font-weight: 700; font-family: monospace;">${escapeHtml(p.name)}</td>
           <td style="padding: 8px 12px; font-family: monospace; max-width: 200px; word-break: break-all;">${escapeHtml(p.endpoint)}</td>
           <td style="padding: 8px 12px; font-family: monospace; color: var(--text-secondary);">${escapeHtml(p.value || '-')}</td>
           <td style="padding: 8px 12px; font-size: 11px;">${escapeHtml(p.source || 'Query String')}</td>
-          <td style="padding: 8px 12px;"><span class="badge badge-slate" style="font-size: 10px;">${p.cwe || 'CWE-200'}</span></td>
+          <td style="padding: 8px 12px;"><span class="badge badge-slate" style="font-size: 10px;">${escapeHtml(p.cwe || 'CWE-200')}</span></td>
         `;
         paramTbody.appendChild(tr);
       });
@@ -2285,12 +2314,12 @@ function renderBugBountyTab(sec) {
         const tr = document.createElement('tr');
         tr.style.borderBottom = '1px solid var(--border)';
         tr.innerHTML = `
-          <td style="padding: 8px 12px;"><span class="badge badge-rose">${s.category}</span></td>
+          <td style="padding: 8px 12px;"><span class="badge badge-rose">${escapeHtml(s.category)}</span></td>
           <td style="padding: 8px 12px; font-weight: 700; font-family: monospace;">${escapeHtml(s.name)}</td>
           <td style="padding: 8px 12px; font-family: monospace; max-width: 200px; word-break: break-all;">${escapeHtml(s.endpoint)}</td>
           <td style="padding: 8px 12px; font-family: monospace; color: var(--text-secondary);">${escapeHtml(s.sinkDetail || '-')}</td>
           <td style="padding: 8px 12px; font-size: 11px;">${escapeHtml(s.source)}</td>
-          <td style="padding: 8px 12px;"><span class="badge badge-slate" style="font-size: 10px;">${s.cwe}</span></td>
+          <td style="padding: 8px 12px;"><span class="badge badge-slate" style="font-size: 10px;">${escapeHtml(s.cwe)}</span></td>
         `;
         paramTbody.appendChild(tr);
       });
@@ -2328,7 +2357,7 @@ function renderBugBountyTab(sec) {
         const tr = document.createElement('tr');
         tr.style.borderBottom = '1px solid var(--border)';
         const originCheckBadge = l.hasOriginCheck ? '<span class="badge badge-emerald">Verified</span>' : '<span class="badge badge-rose">Missing Origin Check</span>';
-        const riskBadge = l.risk === 'CRITICAL' || l.risk === 'HIGH' ? '<span class="badge badge-rose">' + l.risk + '</span>' : (l.risk === 'MEDIUM' ? '<span class="badge badge-amber">MEDIUM</span>' : '<span class="badge badge-emerald">SAFE</span>');
+        const riskBadge = l.risk === 'CRITICAL' || l.risk === 'HIGH' ? '<span class="badge badge-rose">' + escapeHtml(l.risk) + '</span>' : (l.risk === 'MEDIUM' ? '<span class="badge badge-amber">MEDIUM</span>' : '<span class="badge badge-emerald">SAFE</span>');
         const sinksText = l.taintedSinks && l.taintedSinks.length > 0 ? l.taintedSinks.map(s => '<span class="badge badge-rose" style="font-size:10px;">' + escapeHtml(s) + '</span>').join(' ') : '<span style="color:var(--text-secondary); font-size:11px;">None</span>';
 
         tr.innerHTML = `
@@ -2650,69 +2679,15 @@ function showFindingModal(f) {
 }
 
 function renderApisTab() {
-  const badge = document.getElementById('apiCountBadge');
-  if (badge) badge.textContent = `${catalogedApis.length} Endpoints`;
-  const container = document.getElementById('apiListContainer');
-  if (!container) return;
-  container.innerHTML = '';
-
-  if (catalogedApis.length === 0) {
-    container.innerHTML = '<div class="empty-state">No REST or GraphQL API transactions observed yet.</div>';
-    return;
-  }
-
-  catalogedApis.forEach(api => {
-    container.innerHTML += `
-      <div class="api-item">
-        <div>
-          <span class="method-tag method-${api.method.toLowerCase()}">${api.method}</span>
-          <span style="margin-left: 8px;">${api.path}</span>
-        </div>
-        <div>
-          <span class="badge badge-slate">${api.apiType}</span>
-          <span class="badge badge-cyan">${api.callCount} calls</span>
-        </div>
-      </div>
-    `;
-  });
+  renderApiList(
+    document.getElementById('apiListContainer'),
+    document.getElementById('apiCountBadge'),
+    catalogedApis
+  );
 }
 
 function renderLearnTab(filterQuery = '') {
-  const container = document.getElementById('learnGrid');
-  container.innerHTML = '';
-
-  for (const [id, entry] of Object.entries(KNOWLEDGE_BASE)) {
-    if (filterQuery && !entry.name.toLowerCase().includes(filterQuery) && !entry.what.toLowerCase().includes(filterQuery)) {
-      continue;
-    }
-
-    const card = document.createElement('div');
-    card.className = 'learn-card';
-    card.innerHTML = `
-      <div class="learn-card-title">${entry.name}</div>
-      <div class="learn-section">
-        <span class="learn-section-label">WHAT</span>
-        <span class="learn-section-text">${entry.what}</span>
-      </div>
-      <div class="learn-section">
-        <span class="learn-section-label">WHY</span>
-        <span class="learn-section-text">${entry.why}</span>
-      </div>
-      <div class="learn-section">
-        <span class="learn-section-label">HOW</span>
-        <span class="learn-section-text">${entry.how}</span>
-      </div>
-      <div class="learn-section">
-        <span class="learn-section-label">EVIDENCE</span>
-        <span class="learn-section-text">${entry.evidence}</span>
-      </div>
-      <div class="learn-section">
-        <span class="learn-section-label">REAL-WORLD USE</span>
-        <span class="learn-section-text">${entry.realWorldUse}</span>
-      </div>
-    `;
-    container.appendChild(card);
-  }
+  renderLearnGrid(document.getElementById('learnGrid'), KNOWLEDGE_BASE, filterQuery);
 }
 
 async function renderHistoryTab() {
@@ -2769,13 +2744,28 @@ async function renderHistoryTab() {
           const newScriptsHtml = (diff.newThirdPartyScripts && diff.newThirdPartyScripts.length)
             ? `<div style="margin-top:6px; font-size:11px; color:var(--text-secondary);"><strong>New 3rd-Party Scripts (${diff.newThirdPartyScripts.length}):</strong> <code>${escapeHtml(diff.newThirdPartyScripts.slice(0, 4).join(', '))}</code></div>`
             : '';
+          const hdrRegHtml = (diff.headerRegressions && diff.headerRegressions.length)
+            ? `<div style="margin-top:6px; font-size:11px; color:#f43f5e;"><strong>Dropped Security Headers:</strong> <code>${escapeHtml(diff.headerRegressions.join(', '))}</code></div>`
+            : '';
+          const sriRegHtml = (diff.sriRegressions && diff.sriRegressions.length)
+            ? `<div style="margin-top:6px; font-size:11px; color:#f43f5e;"><strong>SRI Integrity Regressions (${diff.sriRegressions.length}):</strong> <code>${escapeHtml(diff.sriRegressions.slice(0, 3).map(s => `${s.kind}:${s.url}`).join(', '))}</code></div>`
+            : '';
+          const gqlDriftHtml = (diff.graphqlDrift && diff.graphqlDrift.hasDrift)
+            ? `<div style="margin-top:6px; font-size:11px; color:var(--text-secondary);"><strong>GraphQL Schema Drift:</strong> +${diff.graphqlDrift.addedOperations.length} ops, -${diff.graphqlDrift.removedOperations.length} ops, ${diff.graphqlDrift.expandedFields.length} expanded</div>`
+            : '';
+          const gateBadgeClass = diff.gateStatus === 'FAIL_REGRESSION' ? 'badge-rose' : (diff.gateStatus === 'WARN_DRIFT' ? 'badge-amber' : 'badge-emerald');
+          const bugSummary = diff.bugDelta ? ` | Bugs: ${diff.bugDelta.totalBugsDelta > 0 ? '+' : ''}${diff.bugDelta.totalBugsDelta} | 5xx: ${diff.bugDelta.http5xxDelta > 0 ? '+' : ''}${diff.bugDelta.http5xxDelta}` : '';
           diffResultEl.innerHTML = `
             <div style="padding:12px; border-radius:6px; background:var(--bg-muted); border:1px solid var(--border); font-size:12px;">
               <strong>Posture Comparison:</strong> Grade ${escapeHtml(diff.gradeB)} (${diff.scoreB}) &rarr; Grade ${escapeHtml(diff.gradeA)} (${diff.scoreA})
               <span class="badge ${diff.scoreDelta < 0 ? 'badge-rose' : 'badge-emerald'}" style="margin-left:6px;">${deltaPrefix}${diff.scoreDelta} pts</span>
-              <span style="margin-left:10px;">New Findings: <strong>${diff.newFindingsCount}</strong> | Resolved: <strong>${diff.resolvedFindingsCount}</strong> | New 3rd-Party Domains: <strong>${diff.newThirdPartyDomains.length}</strong> | New 3rd-Party Scripts: <strong>${(diff.newThirdPartyScripts || []).length}</strong></span>
+              <span class="badge ${gateBadgeClass}" style="margin-left:6px;">CI: ${escapeHtml(diff.gateStatus || diff.status)}</span>
+              <span style="margin-left:10px;">New Findings: <strong>${diff.newFindingsCount}</strong> | Resolved: <strong>${diff.resolvedFindingsCount}</strong> | New 3rd-Party Domains: <strong>${diff.newThirdPartyDomains.length}</strong> | New 3rd-Party Scripts: <strong>${(diff.newThirdPartyScripts || []).length}</strong>${escapeHtml(bugSummary)}</span>
               ${driftHtml}
               ${newScriptsHtml}
+              ${hdrRegHtml}
+              ${sriRegHtml}
+              ${gqlDriftHtml}
             </div>
           `;
         }
@@ -2834,79 +2824,13 @@ function exportJson() {
 
 function exportMarkdown() {
   const rep = currentSecurityReport || SecurityAnalyzer.analyze(currentSession || createEmptySession(0), []);
-  const chains = Array.isArray(rep.veteranChains) ? rep.veteranChains : [];
-  const findings = Array.isArray(rep.findings) ? rep.findings : [];
-  const baas = (rep.baasSurface && rep.baasSurface.backends) || [];
-  const uniqueThirdPartyDomains = Array.isArray(currentSession.thirdPartyDomains) ? currentSession.thirdPartyDomains.length : (currentSession.thirdPartyDomainsCount || 0);
-
-  const md = `# Underweb Executive Security & Architecture Report: ${currentSession.primaryDomain || 'Website'}
-Generated: ${new Date().toISOString()}
-Target URL: ${currentSession.url}
-Security Posture: **Grade ${rep.grade || 'N/A'} (${rep.score !== null ? `${rep.score}/100` : rep.assessmentState})** | Compliance: **${rep.compliance?.compliancePercent ?? 0}%** | Blast Radius: **${rep.blastRadius?.riskTier || 'N/A'}** | Live Bugs: **${rep.runtimeBugs?.stats?.totalBugs || 0}**
-
-## 1. Veteran Attacker Risk Chains (How Weaknesses Connect & How to Fix)
-${chains.length ? chains.map(c => `### [${c.severity}] ${c.title}
-- **In Plain English:** ${c.simpleStory}
-- **How Attackers Chain It:** ${c.howHackerExploits}
-- **How to Fix:** ${(c.howToFix || []).join('; ')}`).join('\n\n') : '- No multi-layer exploit chains correlated on this session.'}
-
-## 2. Cloud BaaS & Exposed Backends
-${baas.length ? baas.map(b => `- **${b.provider}**: \`${b.endpoint}\` (Lock Check: ${b.lockCheck})`).join('\n') : '- No Cloud BaaS endpoints (Supabase, Firebase, Convex, Clerk, Auth0) observed.'}
-
-## 3. Prioritized Security Findings & Runtime Bugs (${findings.length})
-${findings.length ? findings.slice(0, 35).map(f => {
-  const pe = f.plainEnglish || {};
-  const bp = f.blueprint || {};
-  const loc = f.line > 1 ? ` (Line ${f.line}:${f.column || 1})` : '';
-  return `### [${f.severity}] ${f.title} ${f.cwe ? `(${f.cwe})` : ''}
-- **Weak Spot:** \`${bp.weakSection || f.affectedUrl || '-'}\`${loc}
-- **Priority:** ${bp.priorityOrder || f.severity}
-- **Simple Explanation:** ${pe.whatIsOpen || f.explanation || ''}
-- **How Hackers Use It:** ${bp.howHackersAbuse || pe.hackerAngle || ''}
-- **Exact Fix:**
-\`\`\`${bp.fixLanguage || ''}
-${bp.exactFix || f.remediation || ''}
-\`\`\`
-- **Verify Fix:** ${bp.verifyFix || 'Reload and re-scan in Underweb to confirm the finding is resolved.'}`;
-}).join('\n\n') : '- No security findings detected yet (reload target tab if HTTP headers were not captured).'}
-
-## 4. Network Footprint
-- Total Requests: ${currentSession.stats?.totalRequests || 0}
-- Connected Unique Domains: ${currentSession.domainsCount || 0}
-- Third-Party Domains: ${uniqueThirdPartyDomains}
-- Third-Party Requests: ${currentSession.stats?.thirdPartyCount || 0}
-
-## 5. Detected Technology Stack
-${detectedTechs.map(t => `- **${t.name}** (${t.category}, ${t.confidence} confidence): ${t.explanation}`).join('\n')}
-
-## 6. API Endpoints
-${catalogedApis.map(a => `- \`${a.method} ${a.path}\` (${a.apiType})`).join('\n')}
-`;
-  downloadBlob(md, `underweb-${currentSession.primaryDomain || 'report'}.md`, 'text/markdown');
+  const md = buildExecutiveMarkdown(currentSession || {}, rep, detectedTechs, catalogedApis);
+  downloadBlob(md, `underweb-${currentSession?.primaryDomain || 'report'}.md`, 'text/markdown');
 }
 
 function exportCsv() {
-  const headers = ['URL', 'Method', 'Status', 'Category', 'Size (Bytes)', 'Duration (ms)'];
-  const rows = currentSession.requests.map(r => [
-    `"${r.url}"`,
-    r.method,
-    r.status || '',
-    r.category,
-    r.size || 0,
-    r.duration || 0
-  ]);
-  const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-  downloadBlob(csv, `underweb-network-${currentSession.primaryDomain || 'export'}.csv`, 'text/csv');
-}
-
-function downloadBlob(content, filename, type) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  const csv = buildNetworkCsv(currentSession?.requests || []);
+  downloadBlob(csv, `underweb-network-${currentSession?.primaryDomain || 'export'}.csv`, 'text/csv');
 }
 
 // ============================================================
@@ -3057,43 +2981,6 @@ function renderSriTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 function renderWebSocketTab(sec) {
@@ -3129,43 +3016,6 @@ function renderWebSocketTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 function renderStorageTab(sec) {
@@ -3304,43 +3154,6 @@ function renderIsolationTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 // ============================================================
@@ -3631,43 +3444,6 @@ function renderFraudShieldTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 function renderJsAstTab(sec) {
@@ -3739,43 +3515,6 @@ function renderJsAstTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 function renderOAuthTab(sec) {
@@ -3807,43 +3546,6 @@ function renderOAuthTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 function renderSwCacheTab(sec) {
@@ -3873,43 +3575,6 @@ function renderSwCacheTab(sec) {
     }
   }
 
-  const sdlInfo = gql.sdl || { sdl: '# No GraphQL operations captured in this session yet.', typeCount: 0, fieldCount: 0 };
-  const sdlPreviewEl = document.getElementById('graphqlSdlPreview');
-  const sdlStatsEl = document.getElementById('graphqlSdlStatsBadge');
-  const btnCopySdl = document.getElementById('btnCopyGraphqlSdl');
-  const btnDownloadSdl = document.getElementById('btnDownloadGraphqlSdl');
-
-  const sdlText = sdlInfo.sdl || '# No GraphQL operations captured in this session yet.';
-  if (sdlPreviewEl) {
-    sdlPreviewEl.textContent = sdlText;
-  }
-  if (sdlStatsEl) {
-    const tCount = sdlInfo.typeCount || 0;
-    const fCount = sdlInfo.fieldCount || 0;
-    sdlStatsEl.textContent = `${tCount} Type${tCount === 1 ? '' : 's'} · ${fCount} Field${fCount === 1 ? '' : 's'}`;
-    sdlStatsEl.className = `badge ${tCount > 0 ? 'badge-emerald' : 'badge-neutral'}`;
-  }
-
-  if (btnCopySdl && !btnCopySdl._bound) {
-    btnCopySdl._bound = true;
-    btnCopySdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      if (!text) return;
-      navigator.clipboard?.writeText(text).then(() => {
-        btnCopySdl.textContent = 'Copied!';
-        setTimeout(() => { btnCopySdl.textContent = 'Copy SDL'; }, 1400);
-      }).catch(() => {});
-    });
-  }
-
-  if (btnDownloadSdl && !btnDownloadSdl._bound) {
-    btnDownloadSdl._bound = true;
-    btnDownloadSdl.addEventListener('click', () => {
-      const text = document.getElementById('graphqlSdlPreview')?.textContent || '';
-      const domain = String(currentSession?.primaryDomain || 'underweb').replace(/[^a-zA-Z0-9.-]/g, '_');
-      downloadBlob(text, `${domain}-schema.graphql`, 'text/plain;charset=utf-8');
-    });
-  }
 }
 
 function renderComplianceTab(sec) {

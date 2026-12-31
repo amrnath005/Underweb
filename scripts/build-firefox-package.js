@@ -173,10 +173,14 @@ const requiredUI = [
   'src/ui/dashboard/dashboard.html',
   'src/ui/dashboard/dashboard.css',
   'src/ui/dashboard/dashboard.js',
+  'src/ui/dashboard/panels/format-utils.js',
+  'src/ui/dashboard/panels/export-utils.js',
+  'src/ui/dashboard/panels/core-panels.js',
   'src/ui/styles/theme.css',
   'src/ui/devtools/devtools.html',
   'src/ui/devtools/devtools.js',
   'src/ui/devtools/devtools-panel.html',
+  'src/ui/devtools/devtools-panel.css',
   'src/ui/devtools/devtools-panel.js'
 ];
 

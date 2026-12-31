@@ -83,70 +83,106 @@
     <!-- WORKSPACE -->
     <div class="workspace">
 
-      <!-- Navigation Sidebar (Streamlined 5 Core Panels) -->
-      <nav class="sidebar">
-        <div class="nav-section-title">Reconnaissance</div>
+      <!-- Navigation Sidebar (Grouped 20-Panel Console) -->
+      <nav class="sidebar" aria-label="Dashboard Panels">
+        <div class="sidebar-search-wrap">
+          <input id="sidebarFilterInput" type="search" class="sidebar-search-input" placeholder="Filter 20 panels..." autocomplete="off" aria-label="Filter dashboard panels">
+        </div>
 
-        <button class="nav-item active" data-tab="tab-overview">
-          <span class="nav-num">01</span> Overview
-        </button>
-        <button class="nav-item" data-tab="tab-stack">
-          <span class="nav-num">02</span> Tech Stack
-        </button>
-        <button class="nav-item" data-tab="tab-network">
-          <span class="nav-num">03</span> Network & APIs
-        </button>
-        <button class="nav-item" data-tab="tab-architecture">
-          <span class="nav-num">04</span> Graph Topology
-        </button>
-        <button class="nav-item" data-tab="tab-security">
-          <span class="nav-num">05</span> Security & Privacy
-        </button>
-        <button class="nav-item" data-tab="tab-bounty">
-          <span class="nav-num">06</span> Bug Bounty Hub
-        </button>
-        <button class="nav-item" data-tab="tab-openapi">
-          <span class="nav-num">07</span> OpenAPI Studio
-        </button>
-        <button class="nav-item" data-tab="tab-graphql">
-          <span class="nav-num">08</span> GraphQL Harvester
-        </button>
-        <button class="nav-item" data-tab="tab-sri">
-          <span class="nav-num">09</span> SRI Supply Chain
-        </button>
-        <button class="nav-item" data-tab="tab-websocket">
-          <span class="nav-num">10</span> WebSocket Telemetry
-        </button>
-        <button class="nav-item" data-tab="tab-storage">
-          <span class="nav-num">11</span> Storage & Tokens
-        </button>
-        <button class="nav-item" data-tab="tab-isolation">
-          <span class="nav-num">12</span> Origin Isolation
-        </button>
-        <button class="nav-item" data-tab="tab-idor">
-          <span class="nav-num">13</span> Auth Diff Studio
-        </button>
-        <button class="nav-item" data-tab="tab-fraud">
-          <span class="nav-num">14</span> Fraud Shield
-        </button>
-        <button class="nav-item" data-tab="tab-jsast">
-          <span class="nav-num">15</span> JS AST Auditor
-        </button>
-        <button class="nav-item" data-tab="tab-oauth">
-          <span class="nav-num">16</span> OAuth & OIDC
-        </button>
-        <button class="nav-item" data-tab="tab-swcache">
-          <span class="nav-num">17</span> SW & Cache
-        </button>
-        <button class="nav-item" data-tab="tab-history">
-          <span class="nav-num">18</span> History & Diff
-        </button>
-        <button class="nav-item" data-tab="tab-compliance">
-          <span class="nav-num">19</span> Compliance & API3
-        </button>
-        <button class="nav-item" data-tab="tab-defense">
-          <span class="nav-num">20</span> Defense Surface
-        </button>
+        <div class="nav-group">
+          <div class="nav-section-header">
+            <span class="nav-section-title">Core Recon</span>
+            <span class="nav-section-count">4</span>
+          </div>
+          <button class="nav-item active" data-tab="tab-overview">
+            <span class="nav-num">01</span> Overview
+          </button>
+          <button class="nav-item" data-tab="tab-stack">
+            <span class="nav-num">02</span> Tech Stack
+          </button>
+          <button class="nav-item" data-tab="tab-network">
+            <span class="nav-num">03</span> Network &amp; APIs
+          </button>
+          <button class="nav-item" data-tab="tab-architecture">
+            <span class="nav-num">04</span> Graph Topology
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-section-header">
+            <span class="nav-section-title">Security &amp; Bugs</span>
+            <span class="nav-section-count">5</span>
+          </div>
+          <button class="nav-item" data-tab="tab-security">
+            <span class="nav-num">05</span> Security &amp; Privacy
+          </button>
+          <button class="nav-item" data-tab="tab-bounty">
+            <span class="nav-num">06</span> Bug Bounty Hub
+          </button>
+          <button class="nav-item" data-tab="tab-fraud">
+            <span class="nav-num">14</span> Fraud Shield
+          </button>
+          <button class="nav-item" data-tab="tab-jsast">
+            <span class="nav-num">15</span> JS AST Auditor
+          </button>
+          <button class="nav-item" data-tab="tab-compliance">
+            <span class="nav-num">19</span> Compliance &amp; API3
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-section-header">
+            <span class="nav-section-title">APIs &amp; Supply Chain</span>
+            <span class="nav-section-count">4</span>
+          </div>
+          <button class="nav-item" data-tab="tab-openapi">
+            <span class="nav-num">07</span> OpenAPI Studio
+          </button>
+          <button class="nav-item" data-tab="tab-graphql">
+            <span class="nav-num">08</span> GraphQL Harvester
+          </button>
+          <button class="nav-item" data-tab="tab-sri">
+            <span class="nav-num">09</span> SRI Supply Chain
+          </button>
+          <button class="nav-item" data-tab="tab-websocket">
+            <span class="nav-num">10</span> WebSocket Telemetry
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-section-header">
+            <span class="nav-section-title">Auth, Storage &amp; Origin</span>
+            <span class="nav-section-count">5</span>
+          </div>
+          <button class="nav-item" data-tab="tab-storage">
+            <span class="nav-num">11</span> Storage &amp; Tokens
+          </button>
+          <button class="nav-item" data-tab="tab-isolation">
+            <span class="nav-num">12</span> Origin Isolation
+          </button>
+          <button class="nav-item" data-tab="tab-idor">
+            <span class="nav-num">13</span> Auth Diff Studio
+          </button>
+          <button class="nav-item" data-tab="tab-oauth">
+            <span class="nav-num">16</span> OAuth &amp; OIDC
+          </button>
+          <button class="nav-item" data-tab="tab-swcache">
+            <span class="nav-num">17</span> SW &amp; Cache
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-section-header">
+            <span class="nav-section-title">History &amp; Defense</span>
+            <span class="nav-section-count">2</span>
+          </div>
+          <button class="nav-item" data-tab="tab-history">
+            <span class="nav-num">18</span> History &amp; Diff
+          </button>
+          <button class="nav-item" data-tab="tab-defense">
+            <span class="nav-num">20</span> Defense Surface
+          </button>
+        </div>
 
         <div class="sidebar-footer-scorpion">
           <img src="../../../assets/branding/scorpion.png" alt="Radar" width="20" height="20" style="object-fit: contain;">
@@ -562,6 +598,9 @@
                     <option value="cloudflare">Cloudflare Transform + WAF</option>
                     <option value="supabase-rls">Supabase RLS Policies (.sql)</option>
                     <option value="express">Express.js Middleware</option>
+                    <option value="django">Django (security_settings.py)</option>
+                    <option value="apache">Apache (.htaccess)</option>
+                    <option value="github-actions-ci">GitHub Actions CI Gate (.yml)</option>
                   </select>
                   <button id="btnCopyHardeningPack" class="btn btn-sm btn-outline" style="font-size: 11px;">Copy Config</button>
                   <button id="btnDownloadHardeningPack" class="btn btn-sm btn-primary" style="font-size: 11px;">Download</button>

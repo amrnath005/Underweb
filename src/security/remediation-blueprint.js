@@ -159,6 +159,46 @@ export class RemediationBlueprint {
       });
     }
 
+    if (id === 'JS_AST_INSECURE_RANDOMNESS') {
+      return finalize({
+        weakSection: `Non-cryptographic Math.random() at ${target}${finding.line > 1 ? `:${finding.line}:${finding.column || 1}` : ''}`,
+        howHackersAbuse:
+          'Math.random() is not cryptographically secure; if used to generate tokens, nonces, OTPs, or CSRF identifiers, attackers can predict or collide values.',
+        fixLanguage: 'javascript',
+        exactFix: '// Browser & Node 19+ CSPRNG:\nconst token = crypto.randomUUID();\n// Or raw bytes:\nconst bytes = crypto.getRandomValues(new Uint8Array(32));'
+      });
+    }
+
+    if (id === 'JS_AST_REDOS_RISK_REGEX') {
+      return finalize({
+        weakSection: `Backtracking Regular Expression at ${target}${finding.line > 1 ? `:${finding.line}:${finding.column || 1}` : ''}`,
+        howHackersAbuse:
+          'Nested quantifiers cause exponential backtracking (ReDoS), allowing a single crafted string to lock up the main UI thread or server worker.',
+        fixLanguage: 'javascript',
+        exactFix: '// Cap input length first & eliminate nested quantifiers:\nif (input.length > 256) throw new Error("Input too long");\n// Replace /(a+)+$/ with linear /a+$/ (or use RE2 on Node).'
+      });
+    }
+
+    if (id === 'JS_AST_INSECURE_STORAGE_TOKEN') {
+      return finalize({
+        weakSection: `Web Storage credential write (${finding.parameter || target})`,
+        howHackersAbuse:
+          'Tokens saved in localStorage/sessionStorage are directly readable by any script executing on the origin, magnifying XSS into immediate session hijack.',
+        fixLanguage: 'javascript',
+        exactFix: '// Move session tokens to server-set HttpOnly cookies:\nres.cookie("session", token, { httpOnly: true, secure: true, sameSite: "lax" });'
+      });
+    }
+
+    if (id === 'JS_AST_SOURCEMAP_INTERNAL_COMMENTS') {
+      return finalize({
+        weakSection: `Public Source Map Comment at ${target}`,
+        howHackersAbuse:
+          'Developer TODO/FIXME/HACK comments referencing auth or security defects inside public `.js.map` files highlight weak spots directly.',
+        fixLanguage: 'nginx',
+        exactFix: '# Block public .map downloads (upload privately to Sentry/Datadog only):\nlocation ~* \\.map$ { deny all; return 404; }'
+      });
+    }
+
     // 1. Content-Security-Policy (CSP)
     if (cat === 'CSP' || id.includes('CSP')) {
       const fix = stackHint === 'nextjs'

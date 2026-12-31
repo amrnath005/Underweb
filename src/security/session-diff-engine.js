@@ -4,6 +4,7 @@
 
 import { SecurityAnalyzer } from './security-analyzer.js';
 import { DependencyAuditor } from './dependency-auditor.js';
+import { GraphqlHarvester } from './graphql-harvester.js';
 
 export class SessionDiffEngine {
   /**
@@ -177,6 +178,83 @@ export class SessionDiffEngine {
     const reqA = (cur.stats && cur.stats.totalRequests) || 0;
     const reqB = (base.stats && base.stats.totalRequests) || 0;
 
+    // Security Header Regressions (active -> missing)
+    const HEADER_CHECKS = [
+      { key: 'cspActive', label: 'Content-Security-Policy' },
+      { key: 'hstsActive', label: 'Strict-Transport-Security' },
+      { key: 'clickjackingProtected', label: 'X-Frame-Options / frame-ancestors' },
+      { key: 'nosniffActive', label: 'X-Content-Type-Options' },
+      { key: 'referrerPolicyActive', label: 'Referrer-Policy' }
+    ];
+    const baseBase = repB.baseline || {};
+    const curBase = repA.baseline || {};
+    const headerRegressions = [];
+    for (const hc of HEADER_CHECKS) {
+      if (baseBase[hc.key] === true && curBase[hc.key] === false) {
+        headerRegressions.push(hc.label);
+      }
+    }
+
+    // Runtime Bug & HTTP 5xx Deltas
+    const bugsA = (repA.runtimeBugs && repA.runtimeBugs.stats) || {};
+    const bugsB = (repB.runtimeBugs && repB.runtimeBugs.stats) || {};
+    const bugDelta = {
+      jsErrorsDelta: (bugsA.jsErrorCount || 0) - (bugsB.jsErrorCount || 0),
+      rejectionsDelta: (bugsA.rejectionCount || 0) - (bugsB.rejectionCount || 0),
+      http5xxDelta: (bugsA.http5xxCount || 0) - (bugsB.http5xxCount || 0),
+      danglingScriptsDelta: (bugsA.danglingThirdPartyScriptCount || 0) - (bugsB.danglingThirdPartyScriptCount || 0),
+      totalBugsDelta: (bugsA.totalBugs || 0) - (bugsB.totalBugs || 0)
+    };
+
+    // Leak Deltas
+    const leakA = repA.leakStats || {};
+    const leakB = repB.leakStats || {};
+    const leakDelta = {
+      totalDelta: (leakA.total || 0) - (leakB.total || 0),
+      criticalDelta: (leakA.critical || 0) - (leakB.critical || 0),
+      highDelta: (leakA.high || 0) - (leakB.high || 0)
+    };
+
+    // GraphQL Schema Drift
+    const graphqlDrift = GraphqlHarvester.compareSchemas(
+      repA.graphql?.operations || [],
+      repB.graphql?.operations || []
+    );
+
+    // SRI Integrity Hash Removal / Modification Drift
+    const mapSri = (rep) => {
+      const m = new Map();
+      const audited = (rep.sri && Array.isArray(rep.sri.auditedResources)) ? rep.sri.auditedResources : [];
+      for (const item of audited) {
+        if (item && item.url) m.set(item.url.split('?')[0], item.integrity || (item.hasIntegrity ? 'present' : ''));
+      }
+      return m;
+    };
+    const sriA = mapSri(repA);
+    const sriB = mapSri(repB);
+    const sriRegressions = [];
+    for (const [urlKey, baseIntegrity] of sriB.entries()) {
+      if (!baseIntegrity || !sriA.has(urlKey)) continue;
+      const curIntegrity = sriA.get(urlKey);
+      if (!curIntegrity) {
+        sriRegressions.push({ url: urlKey, kind: 'SRI_REMOVED', baseline: baseIntegrity, current: '' });
+      } else if (curIntegrity !== baseIntegrity) {
+        sriRegressions.push({ url: urlKey, kind: 'SRI_HASH_CHANGED', baseline: baseIntegrity, current: curIntegrity });
+      }
+    }
+
+    const hasScriptDrift = newThirdPartyScripts.length > 0 || removedThirdPartyScripts.length > 0 || versionDrifts.length > 0;
+    const isSevereRegression = scoreDelta < 0 ||
+      newFindings.some(f => f.severity === 'CRITICAL' || f.severity === 'HIGH') ||
+      headerRegressions.length > 0 ||
+      bugDelta.http5xxDelta > 0 ||
+      bugDelta.danglingScriptsDelta > 0 ||
+      leakDelta.criticalDelta > 0 ||
+      sriRegressions.some(s => s.kind === 'SRI_REMOVED');
+
+    const hasDriftWarning = hasScriptDrift || graphqlDrift.hasDrift || bugDelta.jsErrorsDelta > 0 || bugDelta.rejectionsDelta > 0 || sriRegressions.length > 0;
+    const gateStatus = isSevereRegression ? 'FAIL_REGRESSION' : (hasDriftWarning ? 'WARN_DRIFT' : 'PASS');
+
     return {
       currentDomain: cur.primaryDomain || 'Current',
       baselineDomain: base.primaryDomain || 'Baseline',
@@ -194,8 +272,14 @@ export class SessionDiffEngine {
       newThirdPartyScripts: newThirdPartyScripts.slice(0, 25),
       removedThirdPartyScripts: removedThirdPartyScripts.slice(0, 25),
       scriptVersionDrifts: versionDrifts.slice(0, 25),
-      hasScriptDrift: newThirdPartyScripts.length > 0 || removedThirdPartyScripts.length > 0 || versionDrifts.length > 0,
-      status: scoreDelta < 0 || newFindings.some(f => f.severity === 'CRITICAL' || f.severity === 'HIGH')
+      hasScriptDrift,
+      headerRegressions,
+      bugDelta,
+      leakDelta,
+      graphqlDrift,
+      sriRegressions,
+      gateStatus,
+      status: isSevereRegression
         ? 'REGRESSION_DETECTED'
         : (scoreDelta > 0 || resolvedFindings.length > 0 ? 'IMPROVED' : 'UNCHANGED')
     };

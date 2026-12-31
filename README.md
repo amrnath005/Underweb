@@ -5,95 +5,53 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/amrnath005/Underweb/actions/workflows/ci.yml/badge.svg)](https://github.com/amrnath005/Underweb/actions)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Tests: 209 Passed](https://img.shields.io/badge/Tests-209%20Passed-emerald.svg)](tests/test-runner.js)
+[![Tests: 1218 Passed](https://img.shields.io/badge/Tests-1218%20Passed-emerald.svg)](tests/test-runner.js)
 [![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero%20(Local--First)-blueviolet.svg)](#privacy)
-[![Platform](https://img.shields.io/badge/Platform-Chrome%20%7C%20Edge%20%7C%20Firefox%20%7C%20Brave-informational.svg)](#try-it-in-30-seconds)
+[![Platform](https://img.shields.io/badge/Platform-Chrome%20%7C%20Edge%20%7C%20Firefox%20%7C%20Brave-informational.svg)](#installation--usage)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Web%20Playground-orange.svg)](https://amrnath005.github.io/Underweb/)
 
-Underweb turns any website into an evidence-backed technical blueprint — technology stack, network, APIs, infrastructure, security, browser APIs, and architecture.
-
-Built as an open-source Manifest V3 extension for Chromium and Firefox, Underweb functions as a hybrid website analyzer, network inspector, and architecture explorer. It replaces guesswork with concrete, verifiable browser evidence.
+Underweb is a local-first, **strictly passive** Manifest V3 browser extension that turns any website into an evidence-backed blueprint: technology stack, network topology, APIs, GraphQL schemas, runtime bugs/errors, secret/PII leaks, static JS AST data flows, threat chains, and stack-aware remediation patches.
 
 ---
 
 ## Live Interactive Playground
 
-Try Underweb directly in your browser without installing the extension:
+Explore Underweb directly in the browser without installing the extension:
 [Launch Underweb Live Web Playground](https://amrnath005.github.io/Underweb/)
 
-Pre-loaded with recorded real-world production stack snapshots:
-- Modern Next.js SaaS: App Router, React 19, Tailwind CSS, Stripe, GraphQL, Vercel Edge.
-- Enterprise Shopify Store: Liquid, Storefront API, CDN assets, checkout telemetry.
-- High-Traffic WordPress: Gutenberg core, WooCommerce, REST API, Redis/Cache headers.
+Pre-loaded with recorded real-world stack snapshots:
+- Modern Next.js SaaS (App Router, React 19, Tailwind CSS, Stripe, GraphQL, Vercel Edge)
+- Enterprise Shopify Store (Liquid, Storefront API, CDN assets, checkout telemetry)
+- High-Traffic WordPress (Gutenberg core, WooCommerce, REST API, caching headers)
 
 ---
 
-## What Can Underweb See?
+## At a Glance (`v1.4.0`)
 
-```
-+---------------------------------------------------------------------------------------+
-|                                    UNDERWEB CONSOLE                                   |
-+---------------------------+---------------------------+-------------------------------+
-| Technology Detection      | Network Intelligence      | API Detection                 |
-| 207+ observable stack     | Remote server IPs, HTTP/2 | Automatic REST and GraphQL    |
-| signatures across modern  | and HTTP/3 QUIC, transfer | cataloging, operation names,  |
-| frameworks, CSS, libraries| sizes, and eTLD+1 party   | timing, and WebSocket socket  |
-| build tools, and CDNs.    | attribution boundaries.   | connection profiling.         |
-+---------------------------+---------------------------+-------------------------------+
-| Infrastructure Mapping    | Security & Privacy Audit  | Architecture Graph            |
-| End-to-end delivery path: | 5-pillar posture scoring, | Force-directed dependency     |
-| Client -> Remote IP / ASN | CSP, HSTS, active/passive | graph with Dijkstra shortest  |
-| -> CDN Edge -> Host.      | mixed content, & cookies. | path & betweenness centrality.|
-+---------------------------+---------------------------+-------------------------------+
-| Bug Bounty & Leak Scanner | Evidence & Confidence     | Interaction Investigator      |
-| Passive DB URIs, SQL stack| Every detection cites its | Records cause-and-effect:     |
-| traces, masked API keys,  | exact signal source with  | Click -> DOM -> API Request   |
-| SARIF v2.1.0 and Markdown.| probabilistic confidence. | -> Response -> Storage Update.|
-+---------------------------+---------------------------+-------------------------------+
-```
+| Metric | Current Value |
+| :--- | :--- |
+| **Technology Signatures** | **207 unique** across 19 modular packs (`npm run validate`: 0 errors) |
+| **Security & Bug-Hunting Categories** | **42 passive categories** inside `SecurityAnalyzer` |
+| **Extension Surfaces** | Toolbar Popup + **20-Panel Dashboard** + **MV3 DevTools Panel** |
+| **Source Code Footprint** | `143` files across `13` `src/` directories (`147` JS files validated in prod builds) |
+| **Hardening Pack Generators** | **11 targets** (Nginx, Apache, Vercel, Netlify, Next.js, Middleware, Cloudflare, Supabase RLS, Express, Django, GitHub Actions CI) |
+| **Threat-Chain Synthesis** | **8 multi-layer chains** (`SeniorChainReasoner`) + plain-English & copy-paste fixes |
+| **Automated Test Suite** | **1218 Passed, 0 Failed** across `27` `.test.js` modules + `test-runner.js` |
 
 ---
 
-## Why Underweb?
+## Core Capabilities
 
-Most web technology detectors operate on superficial URL string matching or fabricate internal components. Underweb is designed for engineers who want technical accuracy:
-
-- **Browser-First and 100% Local-First**: Runs entirely within your browser process. Zero third-party telemetry, zero external APIs, and zero data exfiltration.
-- **Evidence-Backed Detection**: Every technology identified is anchored to an inspectable `EvidenceRecord` citing the exact runtime global, DOM node, or HTTP response header that proved its presence.
-- **Observable vs. Inferred Differentiation**: Directly observed technologies are clearly separated from architectural inferences. If a framework implies a parent (e.g. Next.js implying React), the inference relationship is explicitly labeled.
-- **No Fabricated Backend Claims**: Underweb will never guess invisible backend components. Unless an explicit response header or cookie provides proof, it will never claim to detect internal databases (PostgreSQL, MySQL, Redis, MongoDB) or internal orchestration (Docker, Kubernetes).
-- **Bug Bounty & In-Flight Secret Auditing**: Passively monitors network streams for exposed database connection URIs (PostgreSQL, MySQL, MongoDB, Redis), verbose SQL error stack traces (CWE-209), and cloud/payment/AI API credentials with Shannon entropy validation and one-click HackerOne, Bugcrowd, and OASIS SARIF v2.1.0 reporting.
-- **Source Map File Tree Reconstruction**: Reconstructs original project directory hierarchies from exposed source maps, highlights high-risk sensitive paths (`admin/`, `config/`, `.env`, credentials), and exports standard ASCII file trees.
-- **Client Route & Attack Surface Harvesting**: Passively discovers internal frontend routes and API endpoints bundled within client code, categorizing them by privilege tier (Admin, Debug, Auth, Payment, API).
-- **Client JWT & Auth Token Auditor**: Audits client-stored tokens across cookies, local storage, and Authorization headers, flagging insecure unsigned tokens (`alg: "none"`), expired sessions, and administrative privilege claims.
-- **WebAssembly & Source Map Auditing**: Deeply profiles `.wasm` binary payloads to attribute compiler toolchains (Rust `wasm-bindgen`, Go/TinyGo, Emscripten, AssemblyScript) while passively detecting exposed production source maps.
-- **One-Click Diagram & Vector Export**: Export active architecture dependency graphs directly into GitHub-ready Mermaid Markdown diagrams or standalone vector SVG files.
-- **Dual-Engine Browser Support**: Ships optimized Manifest V3 distributions for Chromium browsers (Chrome, Edge, Brave, Opera) and Mozilla Firefox (Gecko MV3).
-- **Zero AI API or Cloud Dependencies**: Deterministic, offline-capable analysis engines ensure reproducible, instant results without subscription fees or rate limits.
-
----
-
-## Real-World Detection in Action
-
-Underweb inspects multiple execution tiers simultaneously:
-
-```text
-React       — OBSERVED — HIGH (94% confidence)
-GraphQL     — OBSERVED — HIGH (89% confidence)
-Cloudflare  — OBSERVED — HIGH (96% confidence)
-Fastify     — OBSERVED — MEDIUM (74% confidence)
-Tailwind    — OBSERVED — HIGH (91% confidence)
-Rust WASM   — OBSERVED — HIGH (95% confidence)
-```
-
-### Traceable Evidence Breakdown
-```text
-[+ Runtime Signal]   window.React detected (version 18.3.1); window.__APOLLO_CLIENT__ present
-[+ Network Signal]   POST /api/v2/graphql with JSON payload containing query "GetCatalogData"
-[+ Header Signal]    cf-ray: 8df4a1b0-ORD; server: cloudflare; x-powered-by: Fastify
-[+ DOM Signal]       Tailwind utility token signatures detected across 42 DOM nodes
-[+ WASM Signal]      wasm-bindgen naming convention (_bg.wasm) loaded at /pkg/engine_bg.wasm
-```
+- **Evidence-Backed Technology Fingerprinting** — 207 unique signatures with explicit `OBSERVED` vs. `INFERRED` status, confidence scoring, and zero fabricated backend claims.
+- **20-Panel Intelligence Dashboard** — Overview, Tech Stack, Network & APIs, Graph Topology (Mermaid/SVG), Security & Privacy, Bug Bounty Hub, OpenAPI Studio, GraphQL Harvester (`.graphql` SDL synthesizer), SRI Supply Chain, WebSocket Telemetry, Storage & Tokens, Origin Isolation, Auth Diff Studio, Fraud Shield, JS AST Auditor, OAuth & OIDC, SW & Cache, History & Diff, Compliance & API3, and Defense Surface.
+- **MV3 DevTools Network Panel** — Captures non-XHR text/JSON/HTML response bodies via `chrome.devtools.network.onRequestFinished` + `getContent`, forwarding redacted telemetry into `TabSession` and `HarExporter`.
+- **Live Runtime Bugs, Errors & HTTP Failures (Category 42)** — Read-only capture of uncaught JS exceptions (`filename:line:col`), unhandled Promise rejections, broken DOM assets & dangling third-party `<script>` loads (`CWE-829`), `console.error` leaks (auto-redacted), and HTTP `4xx`/`5xx`/CORS `status=0` failures.
+- **In-Flight Leaks & Entropy Secret Scanning (`LeakDetector` v2)** — Database URIs, private keys, SQL/ORM/framework stack traces, 25+ cloud/AI/CI/webhook tokens (AWS, Stripe, GitHub, GitLab, OpenAI, Anthropic, Hugging Face, Groq, Resend, Linear, PlanetScale, npm, PyPI, Shopify, Square, Mailgun, Slack/Discord webhooks, hardcoded Bearer JWTs), generic high-entropy assigned secrets with placeholder/UUID filtering, debug flags, and internal RFC1918 IP references—with exact `line:column` tracking.
+- **Static JS AST & Cross-Chunk Taint Auditing** — Zero-dependency AST parser, deobfuscator, cross-chunk linker, lazy `import()` scanner, surfaced taint findings (`AST_DYNAMIC_EVAL_TAINTED`, `AST_DOM_XSS_UNSANITIZED`, `AST_OPEN_REDIRECT_TAINTED`, `AST_PROTOTYPE_DYNAMIC_KEY`), plus static checks for missing `postMessage` origin checks, Web Storage credential writes, `Math.random()` token usage, nested-quantifier ReDoS regexes, and source-map security `TODO`/`FIXME` comments.
+- **Threat Explanations, Stack-Aware Fixes & Verification Steps** — `PlainEnglishTranslator` v2 (30+ tailored rules), `RemediationBlueprint` v2 (stack-aware Next.js / Express / Python / Nginx patches, `P0`–`P3` priority, `verifyFix`), and 8 `SeniorChainReasoner` risk chains.
+- **CI/CD & Bug Bounty Export Ecosystem** — Scope-filtered **HAR 1.2** export (credential headers redacted), **HackerOne/Bugcrowd Markdown** reports, and **GitHub Code Scanning SARIF 2.1.0** with `security-severity`, `external/cwe/*` tags, `help.markdown`, FNV-1a `partialFingerprints`, taint `codeFlows`, `fixes`, and `SarifGenerator.buildCiSummary()`.
+- **Regression Diffing & CI Gate (`SessionDiffEngine` v2)** — Detects score deltas, dropped security headers (`CSP`, `HSTS`, `XFO`, `XCTO`, `Referrer-Policy`), runtime bug & HTTP `5xx` deltas, leak deltas, GraphQL schema drift, SRI integrity removals/changes, and third-party script/version drift—producing a `FAIL_REGRESSION` | `WARN_DRIFT` | `PASS` verdict.
+- **Toolbar Popup Quick Actions** — Live `TIER_1` Signal Lead badge, **`Copy URLs`** (scope-filtered), **`Export HAR 1.2`**, and **`Rescan Tab`**.
 
 ---
 
@@ -102,247 +60,129 @@ Rust WASM   — OBSERVED — HIGH (95% confidence)
 ```mermaid
 flowchart TD
     subgraph Browser ["Web Page Execution"]
-        DOM[DOM Elements & Meta Tags]
-        WIN["Runtime Globals (window.*)"]
+        DOM["DOM, Forms & Resource Errors"]
+        WIN["Runtime Globals, Errors & Promises"]
         NET["Fetch / XHR / WebSockets / WASM"]
-        CK[Browser Cookie Store]
     end
 
-    subgraph ContentScript ["Content Pipeline"]
-        CS[content.js - DOM & Storage Observer]
-        PA[page-analyzer.js - Main World Injected Probe]
+    subgraph ContentPipeline ["Content Scripts"]
+        PA["page-analyzer.js (MAIN World, Read-Only)"]
+        CS["content.js (Isolated World Bridge)"]
     end
 
-    subgraph ExtensionEngine ["Background Service Worker (MV3)"]
-        SW[service-worker.js]
-        WR["webRequest (Passive IP & Header Tracking)"]
-        SM[SessionManager - Ring Buffer Session Cache]
-        ST["chrome.storage.session (Sleep/Wake Safe)"]
+    subgraph ExtensionCore ["Background Service Worker (MV3)"]
+        SW["service-worker.js + webRequest"]
+        MR["message-router.js"]
+        SM["SessionManager + OriginReconAggregator"]
+        IDB["IndexedDB (Saved Snapshots) + chrome.storage.session"]
     end
 
-    subgraph Analyzers ["Analysis Pipeline"]
-        FE[FingerprintEngine - 207+ Signatures]
-        SEC[SecurityAnalyzer - 5-Pillar Rubric]
-        WASM[WasmDetector & SourcemapDetector]
-        MC[MixedContentDetector - Active vs Passive]
-        HA[HeaderAnalyzer - Defense-in-Depth]
-        CD[CdnDetector & HostingDetector]
-        API[ApiDetector - REST & GraphQL]
-        GB[GraphBuilder & GraphExporter]
+    subgraph Engines ["Passive Analysis Pipeline"]
+        FE["FingerprintEngine (207 Signatures)"]
+        SEC["SecurityAnalyzer (42 Categories)"]
+        AST["JsAstAuditor + CrossChunkLinker"]
+        BUG["RuntimeBugAnalyzer + LeakDetector v2"]
+        OUT["SarifGenerator / HarExporter / HardeningPack / DiffEngine"]
     end
 
-    subgraph UI ["Underweb Interface"]
-        POP[Extension Popup]
-        DASH[Intelligence Dashboard]
-        MODAL[Evidence & Finding Inspector Modal]
+    subgraph UI ["Underweb Surfaces"]
+        POP["Toolbar Popup (Quick Actions)"]
+        DEV["MV3 DevTools Panel (Body Capture)"]
+        DASH["20-Panel Dashboard & Fix Modal"]
     end
 
-    DOM --> CS
-    WIN --> PA
-    NET --> PA
-    CK --> SW
-
-    PA -->|postMessage| CS
-    CS -->|runtime.sendMessage| SW
-    WR --> SW
-    SW <--> SM
-    SM <--> ST
-
-    SM --> FE & SEC & WASM & MC & HA & CD & API & GB
-    FE & SEC & WASM & MC & HA & CD & API & GB --> DASH
-    DASH --> MODAL
-    SM --> POP
+    DOM & WIN & NET --> PA -->|postMessage| CS -->|runtime.sendMessage| MR
+    SW --> SM
+    DEV -->|DEVTOOLS_BODY_TELEMETRY| MR --> SM <--> IDB
+    SM --> FE & SEC & AST & BUG --> OUT
+    FE & SEC & OUT --> DASH & POP
 ```
+
+---
+
+## Repository Structure
+
+```text
+Underweb/
+├── README.md                  # Project overview & quickstart
+├── ARCHITECTURE.md            # System architecture specification
+├── CHANGELOG.md               # Release history & milestones
+├── CONTRIBUTING.md            # Contribution & signature standards
+├── CODE_OF_CONDUCT.md         # Community guidelines
+├── SECURITY.md                # Security & passive-only policy
+├── manifest.json              # MV3 manifest (Chrome / Edge / Firefox)
+├── package.json               # Scripts & version (v1.4.0)
+├── LICENSE                    # MIT License
+├── bin/underweb-cli.js        # Zero-dependency headless HAR/JSON CI auditor
+├── index.html / index.js      # Live Web Playground entry
+├── server.js                  # Local static preview server
+├── .github/workflows/ci.yml   # Node 18/20/22 CI matrix + builds
+├── assets/                    # Icons & branding
+├── data/                      # 19 tech packs (207 signatures), templates, demo snapshots
+├── dist/                      # Packaged Underweb-Edge.zip & Underweb-Firefox.zip
+├── docs/                      # Complete technical specs & module index
+│   ├── README.md              # Documentation hub
+│   ├── MODULE_INDEX.md        # All 139 src/ files, 42 categories, 20 panels, 26 test files
+│   ├── DETECTION_ENGINE.md
+│   ├── NETWORK_ENGINE.md
+│   ├── GRAPH_ALGORITHMS.md
+│   ├── SECURITY_MODEL.md
+│   ├── PRIVACY_MODEL.md
+│   ├── PROJECT_SPEC.md
+│   └── IMPLEMENTATION_PLAN.md
+├── scripts/                   # Edge/Firefox packagers, signature validator, icon tools
+├── src/                       # 139 modular files across 13 directories
+└── tests/                     # 26 *.test.js modules + test-runner.js (1205 assertions)
+```
+
+For the full file-by-file breakdown, see [docs/MODULE_INDEX.md](docs/MODULE_INDEX.md) and [docs/README.md](docs/README.md).
 
 ---
 
 ## Installation & Usage
 
-### Option 1: Unpacked Developer Mode (Chrome, Edge, Brave, Opera)
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/amrnath005/Underweb.git
-   cd Underweb
-   ```
-2. Open extension management:
-   - Google Chrome / Brave: `chrome://extensions/`
-   - Microsoft Edge: `edge://extensions/`
-3. Enable **Developer mode** toggle in the top-right corner.
-4. Click **Load unpacked** and select the repository root folder.
-5. Pin the Underweb icon to your browser toolbar.
+### Chromium (Chrome, Edge, Brave, Opera)
+1. Clone: `git clone https://github.com/amrnath005/Underweb.git && cd Underweb`
+2. Open `chrome://extensions/` or `edge://extensions/` and enable **Developer mode**.
+3. Click **Load unpacked** and select the `Underweb/` folder.
 
-### Option 2: Mozilla Firefox (Gecko MV3)
-1. Build the Firefox target:
-   ```bash
-   npm run build:firefox
-   ```
-2. In Firefox, navigate to `about:debugging#/runtime/this-firefox`.
-3. Click **Load Temporary Add-on...**.
-4. Select `dist/firefox-package/manifest.json` (or `dist/Underweb-Firefox.zip`).
+### Mozilla Firefox (Gecko MV3)
+1. Run `npm run build:firefox`.
+2. Open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on...**.
+3. Select `dist/firefox-package/manifest.json` (or `dist/Underweb-Firefox.zip`).
 
-### Option 3: Automated Production Bundling
-Underweb includes zero-dependency packaging scripts that validate manifest integrity, AST syntax, module imports, and bundle standard zip files:
+### Scripts & Verification
 ```bash
-npm run build:edge      # Generates dist/Underweb-Edge.zip
-npm run build:firefox   # Generates dist/Underweb-Firefox.zip
-npm run build:all       # Builds and verifies both targets
+npm test                # Runs node tests/test-runner.js (Suites 1–54)
+npm run validate        # Validates 207 unique technology signatures
+npm run audit -- --help # Headless HAR 1.2 / JSON CI auditor & regression gate
+npm run smoke           # Real-browser headless Chromium/Edge DOM smoke check
+npm run build:edge      # Builds & validates dist/Underweb-Edge.zip
+npm run build:firefox   # Builds & validates dist/Underweb-Firefox.zip
+npm run build:all       # Builds both packages sequentially
 ```
 
 ---
 
-## Capabilities & Implementation Status
+## Privacy & Permissions
 
-| Module | Core Functionality | Status | Test Coverage |
-| :--- | :--- | :--- | :--- |
-| **Technology Fingerprinting** | 207+ modular signatures (Globals, DOM, Scripts, Headers, Cookies) | Active | 100% (Suites 7-15) |
-| **Network Engine** | Real remote IP capture, HTTP/2 & HTTP/3 QUIC, transfer sizing | Active | 100% (Suites 2, 5) |
-| **API Cataloger** | REST endpoints, GraphQL operations, WebSocket handshake profiling | Active | 100% (Suites 2, 6) |
-| **Infrastructure Resolver** | ASN registry mapping, CDN edge headers, hosting detection | Active | 100% (Suite 5) |
-| **Security Analyzer** | 5-pillar scoring + passive source map exposure auditing | Active | 100% (Suites 16, 18) |
-| **Bug Bounty & Secret Auditor** | Database URIs, verbose SQL stack traces, API keys, and SARIF | Active | 100% (Suite 23) |
-| **Source Map Tree Reconstructor** | Full project directory tree recovery, sensitive target flags, and ASCII tree export | Active | 100% (Suite 24) |
-| **Route & Attack Surface Harvester** | Frontend routes, API endpoints, privilege tiers (Admin/Debug/Auth), and finding emission | Active | 100% (Suite 25) |
-| **JWT & Client Auth Auditor** | Offline JWT decoding, alg: "none" critical detection, roles, and expiration auditing | Active | 100% (Suite 26) |
-| **Reconnaissance Dossier Exporter** | One-click Markdown Bug Bounty Recon Dossier and OASIS SARIF v2.1.0 exports | Active | 100% (Suite 27) |
-| **Architecture Graph & Exporters** | Force-directed canvas, Dijkstra shortest path, Mermaid & SVG export | Active | 100% (Suites 3, 17) |
-| **WebAssembly Analyzer** | Binary inspection and toolchain attribution (Rust, Go, Emscripten, AssemblyScript) | Active | 100% (Suite 18) |
-| **Signature Validator CLI** | Strict observable evidence schema enforcement & duplicate prevention | Active | 100% (CI matrix) |
-| **Interaction Investigator** | "What Happens When I Click?" event-to-request causal recorder | Active | Verified |
-| **Student Learning Mode** | WHAT, WHY, HOW, EVIDENCE educational reference cards | Active | Verified |
-
----
-
-## Built for Developers, Students & Security Researchers
-
-- **Frontend & Full-Stack Engineers**: Discover the exact libraries, bundlers, and styling systems powering your favorite web applications.
-- **Cybersecurity Researchers**: Audit defense-in-depth header configuration, identify active mixed content, check cookie isolation flags, detect exposed source maps, and map third-party tracking surfaces.
-- **Computer Science Students**: Learn how real-world websites work under the hood. Run classic graph algorithms (BFS, DFS, Dijkstra, Centrality) against live website architectures.
-- **API Designers & Integrators**: Discover undocumented REST endpoints, observe GraphQL query schemas, and examine WebSocket protocols in action.
-
----
-
-## Privacy
-
-Underweb is built on a strict privacy model:
-
-- **Zero Outbound Telemetry**: Underweb does not send HTTP requests to remote analytics servers, third-party trackers, or cloud storage.
-- **No Third-Party Cookies or Identifiers**: Underweb creates no cross-site identifiers or telemetry beacons.
-- **Local Storage Only**: Inspected history and user configuration reside solely in local extension storage (`chrome.storage.session` and local `IndexedDB`).
-- **Strict Content Security Policy**: Configured with `script-src 'self'; object-src 'self'`. No `unsafe-eval`, no `unsafe-inline`, and no remote script execution.
-
----
-
-## Permissions & Usage Rationale
-
-Underweb requests only permissions necessary to observe the active page:
+Underweb is strictly **local-first** and **passive (`STRICT_PASSIVE`)**:
+- Zero outbound analytics, telemetry beacons, or cloud API dependencies.
+- CSP: `script-src 'self'; object-src 'self'` (no `unsafe-eval`, no inline scripts/handlers).
+- All session state stays locally inside `chrome.storage.session` and `IndexedDB`.
 
 | Permission | Technical Rationale |
 | :--- | :--- |
-| `webRequest` | Passively captures request headers, status codes, protocols, and remote server socket IPs (`details.ip`). |
-| `cookies` | Reads cookie flags (`HttpOnly`, `Secure`, `SameSite`) on the inspected domain for security posture auditing. |
-| `storage` | Preserves tab session data across service worker sleep/wake cycles and stores local user preferences. |
-| `scripting` | Executes non-invasive DOM checks and read-only runtime global probes. |
-| `tabs` & `activeTab` | Resolves the URL, title, and ID of the current tab to bind telemetry to the dashboard. |
-| `<all_urls>` | Allows inspecting public websites navigated by the user. |
+| `webRequest` | Passively captures response headers, status codes, protocols, and remote IPs. |
+| `cookies` | Audits cookie security attributes (`HttpOnly`, `Secure`, `SameSite`). |
+| `storage` | Persists active tab sessions across MV3 service worker restarts. |
+| `scripting` | Runs read-only DOM/runtime inspection probes. |
+| `tabs` & `activeTab` | Binds captured telemetry to the active tab and dashboard. |
+| `<all_urls>` | Enables inspection across sites navigated by the user. |
 
 ---
 
-## Technical Limitations
+## Contributing & License
 
-Underweb operates transparently within the security boundaries of standard browser extensions:
-
-1. **Browser-Observable Evidence Only**: Underweb cannot inspect backend databases (PostgreSQL, MySQL, Redis, MongoDB) or container orchestration (Docker, Kubernetes) unless an explicit server header or debug artifact is exposed in the HTTP response.
-2. **Pre-Existing Tabs**: If Underweb is installed or reloaded while tabs are already open, response headers from the initial document navigation were not observed. Underweb flags these sessions as `PARTIALLY_ASSESSED` to avoid applying unobserved header penalties until the tab is refreshed.
-3. **Encrypted Cross-Origin Iframes**: Subresources loaded inside sandboxed cross-origin iframes without content script permissions cannot be deeply inspected.
-
----
-
-## Verification & Automated Tests
-
-Underweb includes a zero-dependency automated test suite running 170 test assertions across 19 test suites:
-
-```bash
-npm test              # Executes zero-dependency test runner
-npm run validate      # Audits all 207 signatures against the Zero Fabrication rule
-npm run build:all     # Validates AST syntax, module imports, and creates release zip bundles
-```
-
-```text
---- Suite: Universal Fingerprint Detection Engine ---
-  [PASS] Detects React from globals & DOM markers
-  [PASS] Detects Tailwind CSS from DOM class utility marker
-  [PASS] Detects Cloudflare from cf-ray and server headers
-...
---- Suite: Security Analyzer & Evidence-Driven Posture Scoring ---
-  [PASS] HTTPS site is fully ASSESSED
-  [PASS] REGRESSION FIXED: HTTPS site with passive HTTP image is NOT Grade F
-  [PASS] Active mixed content (script) is flagged with HIGH severity
-  [PASS] CSP frame-ancestors provides clickjacking protection
-...
---- Suite: Architecture Graph Exporters (Mermaid & SVG) ---
-  [PASS] toMermaid returns string
-  [PASS] toSvg returns string
-...
---- Suite: Deep WebAssembly & Sourcemap Telemetry ---
-  [PASS] Detects base WebAssembly binary payload
-  [PASS] Correctly attributes Rust (wasm-bindgen) toolchain
-...
---- Suite: Bug Bounty & Database/Secret Leak Scanner ---
-  [PASS] Database URI masks password and preserves host/user
-  [PASS] Detects PostgreSQL connection string
-  [PASS] Detects verbose MySQL syntax error trace
-  [PASS] Generates Markdown bug bounty report
-  [PASS] SARIF document is version 2.1.0
-...
---- Suite: SourceTreeReconstructor & Project Directory Hierarchy ---
-  [PASS] Counts reconstructed files accurately
-  [PASS] Identifies all 3 sensitive files (admin, firebase, stripe)
-  [PASS] Renders valid ASCII tree structure
-...
---- Suite: RouteHarvester & Client Attack Surface Harvesting ---
-  [PASS] Categorizes /admin/users as ADMIN
-  [PASS] Generates security finding for exposed administrative routes
-...
---- Suite: JwtAuditor & Client Token Security Auditing ---
-  [PASS] Flags alg: "none" token
-  [PASS] Issues CRITICAL finding for unsigned alg: "none" JWT token
-
-========================================
-Test Execution Finished: 209 Passed, 0 Failed
-========================================
-```
-
----
-
-## Roadmap
-
-- [x] Automated CI testing workflow via GitHub Actions matrix across Node 18, 20, and 22.
-- [x] Interactive Live Web Playground hosted via GitHub Pages with realistic pre-loaded stack snapshots.
-- [x] One-click architecture diagram export in Mermaid Markdown and vector SVG formats.
-- [x] Deep WebAssembly (WASM) compiler toolchain attribution and source map auditing.
-- [x] Mozilla Firefox Add-ons (Manifest V3 Gecko) packaging and distribution pipeline.
-- [x] Bug bounty & in-flight secret scanner with database URI audits and OASIS SARIF v2.1.0 export.
-- [ ] Deep HTTP/3 0-RTT and QUIC connection parameter telemetry.
-- [ ] Headless CLI runner for automated CI/CD website auditing.
-
----
-
-## Contributing
-
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for details on adding technology signatures, writing unit tests, and adhering to our evidence standards.
-
-The Underweb Standard:
-> "Detect everything observable. Infer only what evidence supports. Mark everything else UNKNOWN."
-
----
-
-## Support the Project
-
-If Underweb helps you understand what's happening beneath the web, star the repository and help others discover it.
-
----
-
-## License
-
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more details.
-Built for developers, cybersecurity researchers, students, and curious internet explorers.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+Distributed under the **MIT License** (`"license": "MIT"` in [`package.json`](package.json)).

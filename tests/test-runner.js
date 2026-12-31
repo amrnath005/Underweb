@@ -56,6 +56,8 @@ import { runBounty5x5Tests } from './bounty-5x5.test.js';
 import { runDevQaLazyChunkTests, runDevQaAsyncTests } from './devqa-lazychunks.test.js';
 import { runSuite51SyncTests, runSuite51AsyncE2ETests } from './e2e-suite51.test.js';
 import { runSuite52Tests } from './v2-bugs-leaks-fixes.test.js';
+import { runSuite53Tests } from './defensive-pro-suite53.test.js';
+import { runSuite54Tests } from './suite54-cli-escaping.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1291,6 +1293,8 @@ await runDevQaAsyncTests(suite, assert);
 runSuite51SyncTests(suite, assert);
 await runSuite51AsyncE2ETests(suite, assert);
 runSuite52Tests(suite, assert);
+runSuite53Tests(suite, assert);
+runSuite54Tests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

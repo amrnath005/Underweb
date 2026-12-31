@@ -15,7 +15,7 @@ export class BountyReportBuilder {
     const targetUrl = context.targetUrl || finding.affectedUrl || 'Target Web Application';
     const cvss = finding.cvss || (finding.severity === 'CRITICAL' ? 9.8 : finding.severity === 'HIGH' ? 8.2 : 5.3);
 
-    const version = context.version || '1.3.0';
+    const version = context.version || '1.4.0';
     const bp = finding.blueprint || {};
     const pe = finding.plainEnglish || {};
     const locSuffix = (finding.line && finding.line > 1) ? ` (Line ${finding.line}:${finding.column || 1})` : '';
@@ -140,7 +140,7 @@ ${verifyNote}
           tool: {
             driver: {
               name: 'Underweb',
-              version: context.version || '1.3.0',
+              version: context.version || '1.4.0',
               informationUri: 'https://github.com/amrnath005/Underweb',
               rules: rules
             }
@@ -169,7 +169,7 @@ ${verifyNote}
     let md = `# [Reconnaissance Dossier] Target Attack Surface & Client Security Audit\n\n`;
     md += `**Target Asset:** \`${targetUrl}\`\n`;
     md += `**Audit Date:** ${now}\n`;
-    md += `**Auditor Tool:** Underweb Passive Security Exoskeleton (v${context.version || '1.3.0'})\n`;
+    md += `**Auditor Tool:** Underweb Passive Security Exoskeleton (v${context.version || '1.4.0'})\n`;
     md += `**Security Score:** ${security.score !== null ? security.score + '/100' : 'N/A'} (Grade ${security.grade || 'N/A'})\n\n`;
     md += `---\n\n`;
 
