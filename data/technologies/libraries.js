@@ -289,5 +289,46 @@ export const LIBRARY_TECHNOLOGIES = [
       globals: ['ort'],
       scripts: [/ort(?:\.min)?\.js/i, /onnxruntime-web/i]
     }
+  },
+  {
+    id: 'zod',
+    name: 'Zod',
+    category: 'JavaScript Library',
+    website: 'https://zod.dev',
+    description: 'TypeScript-first schema declaration and runtime validation library.',
+    signatures: {
+      scripts: [/\/zod(?:\.min)?\.js/i]
+    }
+  },
+  {
+    id: 'framer-motion',
+    name: 'Framer Motion',
+    category: 'JavaScript Library',
+    website: 'https://www.framer.com/motion/',
+    description: 'Production-ready React motion and animation library.',
+    signatures: {
+      dom: ['[data-projection-id]'],
+      scripts: [/framer-motion/i]
+    }
+  },
+  {
+    id: 'radix-ui',
+    name: 'Radix UI',
+    category: 'JavaScript Library',
+    website: 'https://www.radix-ui.com',
+    description: 'Unstyled, accessible React UI component primitives.',
+    signatures: {
+      dom: ['[data-radix-popper-content-wrapper]', '[data-radix-collection-item]']
+    }
+  },
+  {
+    id: 'shadcn-ui',
+    name: 'shadcn/ui',
+    category: 'JavaScript Library',
+    website: 'https://ui.shadcn.com',
+    description: 'Accessible copy-paste UI component system built on Radix UI and Tailwind CSS.',
+    signatures: {
+      dom: ['[data-slot="button"]', '[data-slot="card"]', '[data-slot="dialog-content"]']
+    }
   }
 ];

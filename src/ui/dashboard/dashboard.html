@@ -676,6 +676,15 @@
               <div id="runtimeBugsList" style="padding: 12px; font-size: 11.5px; color: var(--text-secondary);">No uncaught JS crashes, unhandled rejections, broken scripts, or server 5xx errors observed on this page.</div>
             </div>
 
+            <!-- Third-Party Vendor Blast-Radius Risk Ranking (Category 46) -->
+            <div class="card" style="margin-top: 12px; border-left: 3px solid #8b5cf6;">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="card-title">Third-Party Vendor Blast-Radius Ranking</span>
+                <span id="thirdPartyRiskBadge" class="badge badge-neutral">0 Vendors</span>
+              </div>
+              <div id="thirdPartyRiskList" style="padding: 12px; font-size: 11.5px; color: var(--text-secondary);">No external third-party hosts observed on this session.</div>
+            </div>
+
             <!-- Findings List -->
             <div class="card" style="margin-top: 12px;">
               <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -925,6 +934,9 @@
                   <input id="customSecListInput" type="text" placeholder="Optional passive SecList keywords (comma-separated, e.g. admin-v2, graphql, backup)" style="width:100%; font-size:11px; padding:6px; border-radius:4px; border:1px solid var(--border); background:var(--bg-muted); color:var(--text-primary);">
                   <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                     <button id="btnSaveCustomRules" class="btn btn-sm btn-primary" style="font-size:11px;">Save &amp; Apply Rules</button>
+                    <button id="btnExportCustomRules" class="btn btn-sm btn-outline" style="font-size:11px;">Export Pack</button>
+                    <button id="btnImportCustomRules" class="btn btn-sm btn-outline" style="font-size:11px;">Import Pack</button>
+                    <input id="importCustomRulesFile" type="file" accept=".json,application/json" style="display:none;">
                     <button id="btnResetCustomRules" class="btn btn-sm btn-outline" style="font-size:11px;">Reset</button>
                     <span id="customRulesStatus" style="font-size:11px; color:var(--text-secondary);"></span>
                   </div>

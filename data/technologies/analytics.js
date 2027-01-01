@@ -194,5 +194,52 @@ export const ANALYTICS_TECHNOLOGIES = [
       globals: ['LogRocket', '_lr_loaded'],
       scripts: [/cdn\.logrocket\.io/i]
     }
+  },
+  {
+    id: 'umami',
+    name: 'Umami Analytics',
+    category: 'Analytics',
+    website: 'https://umami.is',
+    description: 'Privacy-focused open-source alternative to Google Analytics.',
+    signatures: {
+      globals: ['umami'],
+      dom: ['script[data-website-id]'],
+      scripts: [/cloud\.umami\.is\/script\.js/i, /umami(?:\.min)?\.js/i]
+    }
+  },
+  {
+    id: 'fathom',
+    name: 'Fathom Analytics',
+    category: 'Analytics',
+    website: 'https://usefathom.com',
+    description: 'Simple, privacy-first website analytics without cookie banners.',
+    signatures: {
+      globals: ['fathom'],
+      dom: ['script[data-site][src*="usefathom"]'],
+      scripts: [/cdn\.usefathom\.com/i]
+    }
+  },
+  {
+    id: 'simple-analytics',
+    name: 'Simple Analytics',
+    category: 'Analytics',
+    website: 'https://www.simpleanalytics.com',
+    description: 'Privacy-first web analytics platform.',
+    signatures: {
+      globals: ['sa_event', 'sa_metadata'],
+      scripts: [/scripts\.simpleanalyticscdn\.com/i]
+    }
+  },
+  {
+    id: 'heap',
+    name: 'Heap Analytics',
+    category: 'Analytics',
+    website: 'https://www.heap.io',
+    description: 'Digital insights platform that autocaptures user interactions.',
+    signatures: {
+      globals: ['heap'],
+      scripts: [/cdn\.heapanalytics\.com/i],
+      cookies: [/^_hp2_id\./i]
+    }
   }
 ];

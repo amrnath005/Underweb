@@ -129,5 +129,79 @@ export const SECURITY_TECHNOLOGIES = [
     signatures: {
       dom: ['script[integrity]', 'link[integrity]']
     }
+  },
+  {
+    id: 'cloudflare-turnstile',
+    name: 'Cloudflare Turnstile',
+    category: 'Security',
+    website: 'https://www.cloudflare.com/products/turnstile/',
+    description: 'Privacy-preserving CAPTCHA alternative validating visitors without visual puzzles.',
+    signatures: {
+      globals: ['turnstile'],
+      dom: ['.cf-turnstile', 'input[name="cf-turnstile-response"]'],
+      scripts: [/challenges\.cloudflare\.com\/turnstile/i]
+    }
+  },
+  {
+    id: 'hcaptcha',
+    name: 'hCaptcha',
+    category: 'Security',
+    website: 'https://www.hcaptcha.com',
+    description: 'Bot protection and anti-abuse challenge service.',
+    signatures: {
+      globals: ['hcaptcha'],
+      dom: ['.h-captcha', 'iframe[src*="hcaptcha.com"]'],
+      scripts: [/js\.hcaptcha\.com\/1\/api\.js/i]
+    }
+  },
+  {
+    id: 'recaptcha',
+    name: 'Google reCAPTCHA',
+    category: 'Security',
+    website: 'https://www.google.com/recaptcha/',
+    description: 'Automated fraud and bot protection widget from Google.',
+    signatures: {
+      globals: ['grecaptcha'],
+      dom: ['.g-recaptcha', 'iframe[src*="google.com/recaptcha"]'],
+      scripts: [/www\.google\.com\/recaptcha\/api\.js/i, /www\.gstatic\.com\/recaptcha/i]
+    }
+  },
+  {
+    id: 'arkose-labs',
+    name: 'Arkose Labs',
+    category: 'Security',
+    website: 'https://www.arkoselabs.com',
+    description: 'Bot management and interactive fraud-prevention platform.',
+    signatures: {
+      scripts: [/arkoselabs\.com/i, /funcaptcha\.com/i]
+    }
+  },
+  {
+    id: 'imperva',
+    name: 'Imperva Incapsula WAF',
+    category: 'Security',
+    website: 'https://www.imperva.com',
+    description: 'Web application firewall and DDoS mitigation service.',
+    signatures: {
+      headers: {
+        'x-iinfo': /.+/i,
+        'x-cdn': /Incapsula|Imperva/i
+      },
+      cookies: [/^visid_incap_/i, /^incap_ses_/i]
+    }
+  },
+  {
+    id: 'akamai-waf',
+    name: 'Akamai App & API Protector',
+    category: 'Security',
+    website: 'https://www.akamai.com',
+    description: 'Edge WAF and bot mitigation platform.',
+    signatures: {
+      headers: {
+        'x-akamai-transformed': /.+/i,
+        'akamai-grn': /.+/i
+      },
+      cookies: [/^_abck$/i, /^ak_bmsc$/i]
+    }
   }
 ];

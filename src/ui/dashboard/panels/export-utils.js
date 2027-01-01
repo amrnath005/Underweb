@@ -59,9 +59,9 @@ ${findings.length ? findings.slice(0, 35).map(f => {
   const loc = f.line > 1 ? ` (Line ${f.line}:${f.column || 1})` : '';
   return `### [${f.severity}] ${f.title} ${f.cwe ? `(${f.cwe})` : ''}
 - **Weak Spot:** \`${bp.weakSection || f.affectedUrl || '-'}\`${loc}
-- **Priority:** ${bp.priorityOrder || f.severity}
+- **Priority:** ${bp.priorityOrder || f.severity}${f.occurrences > 1 ? ` | **Occurrences:** ×${f.occurrences}` : ''}
 - **Simple Explanation:** ${pe.whatIsOpen || f.explanation || ''}
-- **How Hackers Use It:** ${bp.howHackersAbuse || pe.hackerAngle || ''}
+- **How Hackers Use It:** ${bp.howHackersAbuse || pe.hackerAngle || ''}${f.codeSnippet ? `\n- **Source Context:**\n\`\`\`javascript\n${f.codeSnippet}\n\`\`\`` : ''}
 - **Exact Fix:**
 \`\`\`${bp.fixLanguage || ''}
 ${bp.exactFix || f.remediation || ''}
@@ -81,4 +81,34 @@ ${detectedTechs.map(t => `- **${t.name}** (${t.category}, ${t.confidence} confid
 ## 6. API Endpoints
 ${catalogedApis.map(a => `- \`${a.method} ${a.path}\` (${a.apiType})`).join('\n')}
 `;
+}
+
+/**
+ * Build a concise GitHub / GitLab PR-comment Markdown card suitable for automated CI gates.
+ * @param {object} report
+ * @param {object} gate
+ * @param {object|null} [diff=null]
+ * @returns {string}
+ */
+export function buildPrCommentMarkdown(report = {}, gate = {}, diff = null) {
+  const counts = gate.counts || { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  const statusEmoji = gate.passed ? 'PASS' : 'FAIL';
+  const findings = Array.isArray(report.findings) ? report.findings : [];
+  const top = findings.filter(f => f.severity === 'CRITICAL' || f.severity === 'HIGH').slice(0, 5);
+  const vendorStats = (report.thirdPartyRisk && report.thirdPartyRisk.stats) || { totalVendors: 0, highRiskCount: 0 };
+  const deltaText = diff ? ` | Delta: **${diff.scoreDelta > 0 ? '+' : ''}${diff.scoreDelta} pts** (${diff.gateStatus})` : '';
+
+  return [
+    `### Underweb Passive Security Gate: **${statusEmoji}**`,
+    '',
+    `- **Grade:** ${report.grade || 'N/A'} (${report.score !== null && report.score !== undefined ? `${report.score}/100` : (report.assessmentState || 'N/A')})${deltaText}`,
+    `- **Unique Findings:** ${findings.length} (C:${counts.critical} H:${counts.high} M:${counts.medium} L:${counts.low} I:${counts.info}) | **Gate:** \`--fail-on ${gate.threshold || 'HIGH'}\``,
+    `- **Runtime Bugs:** ${report.runtimeBugs?.stats?.totalBugs || 0} | **3rd-Party Vendors:** ${vendorStats.totalVendors} (${vendorStats.highRiskCount} high-risk)`,
+    ...(top.length ? [
+      '',
+      '| Severity | Finding | CWE | Occurrences |',
+      '| :-: | :--- | :-: | :-: |',
+      ...top.map(f => `| **${f.severity}** | ${String(f.title || '').replace(/\|/g, '\\|')} | ${f.cwe || '-'} | ${f.occurrences || 1} |`)
+    ] : ['', '_No CRITICAL or HIGH passive findings detected._'])
+  ].join('\n');
 }

@@ -217,11 +217,59 @@ export class PlainEnglishTranslator {
       };
     }
 
+    if (id.startsWith('POSTMESSAGE_SENSITIVE_DATA_WILDCARD')) {
+      return {
+        whatIsOpen: 'Outbound `postMessage(..., "*")` sends fields that look sensitive to *any* listening window or iframe.',
+        hackerAngle: 'If another page embeds or opens this tab, it can receive the broadcast message and read anything placed inside it.',
+        simpleFix: 'Replace `"*"` with the exact recipient origin (e.g., `"https://trusted.example.com"`) and never broadcast tokens via `postMessage`.'
+      };
+    }
+
+    if (id.startsWith('POSTMESSAGE_WILDCARD_TARGET_ORIGIN')) {
+      return {
+        whatIsOpen: 'Outbound `postMessage(data, "*")` broadcasts to any origin rather than naming a specific target domain.',
+        hackerAngle: 'This only matters if private data is sent inside the message — it does NOT by itself let outsiders inject scripts into your page.',
+        simpleFix: 'Confirm no sensitive data is sent in this message; where the destination origin is known, pass that exact origin instead of `"*"`.'
+      };
+    }
+
     if (cat === 'POSTMESSAGE' || id.includes('POSTMESSAGE')) {
       return {
-        whatIsOpen: 'Cross-window `postMessage` code accepts or sends messages without strict domain checks.',
+        whatIsOpen: 'An inbound `postMessage` listener accepts cross-window messages without strict origin validation.',
         hackerAngle: 'A malicious iframe or popup can send fake messages into your app to tamper with state or trigger DOM script bugs.',
-        simpleFix: 'Check `event.origin` against an exact trusted allowlist Set on every message listener and avoid targetOrigin `"*"`.'
+        simpleFix: 'Check `event.origin` against an exact trusted allowlist Set at the top of every `window.addEventListener("message", ...)` handler.'
+      };
+    }
+
+    if (id.startsWith('WELLKNOWN_')) {
+      return {
+        whatIsOpen: finding.title || 'A public discovery file (`security.txt`, `robots.txt`, or `manifest.json`) has a hygiene issue.',
+        hackerAngle: finding.explanation || 'Stale security contacts delay bug reports, while sensitive `robots.txt` entries advertise internal paths to scanners.',
+        simpleFix: finding.remediation || 'Keep `/.well-known/security.txt` current, avoid listing secret paths in `robots.txt`, and restrict PWA `scope` to HTTPS.'
+      };
+    }
+
+    if (id.startsWith('VENDOR_')) {
+      return {
+        whatIsOpen: finding.title || 'A third-party script vendor carries a high client-side blast radius.',
+        hackerAngle: finding.explanation || 'External scripts running without Subresource Integrity (SRI) or CSP restrictions can execute code directly inside your users’ sessions.',
+        simpleFix: finding.remediation || 'Audit whether this vendor is still needed, pin versioned URLs with `integrity` (SRI), and restrict origins in CSP.'
+      };
+    }
+
+    if (id.startsWith('PERM_API_')) {
+      return {
+        whatIsOpen: finding.title || 'Client code invokes sensitive browser hardware or clipboard APIs without a matching `Permissions-Policy`.',
+        hackerAngle: finding.explanation || 'Without an explicit `Permissions-Policy` allowlist, embedded widgets or injected scripts may also attempt to prompt for camera, mic, geolocation, or clipboard access.',
+        simpleFix: finding.remediation || 'Add a strict `Permissions-Policy` header permitting each required API strictly on `(self)` and disabling unused ones with `()`.'
+      };
+    }
+
+    if (id.startsWith('LINK_')) {
+      return {
+        whatIsOpen: finding.title || 'An HTML link, `<base>` tag, form action, or URI scheme weakens page integrity.',
+        hackerAngle: finding.explanation || 'Insecure form targets, external `<base>` tags, or inline `javascript:` URIs can downgrade transport or steer relative asset loads.',
+        simpleFix: finding.remediation || 'Enforce HTTPS URLs, remove untrusted `<base>` tags, add `rel="noopener noreferrer"` on `_blank` links, and avoid `javascript:` URIs.'
       };
     }
 

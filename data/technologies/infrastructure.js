@@ -167,5 +167,95 @@ export const INFRASTRUCTURE_TECHNOLOGIES = [
         'x-powered-by': /ASP\.NET/i
       }
     }
+  },
+  {
+    id: 'cloudflare-pages',
+    name: 'Cloudflare Pages',
+    category: 'Cloud & Hosting',
+    website: 'https://pages.cloudflare.com',
+    description: 'JAMstack edge hosting platform built on Cloudflare global network.',
+    signatures: {
+      headers: {
+        'cf-pages-project': /.+/i
+      },
+      apis: [/\.pages\.dev\//i]
+    }
+  },
+  {
+    id: 'cloudflare-workers',
+    name: 'Cloudflare Workers',
+    category: 'Cloud & Hosting',
+    website: 'https://workers.cloudflare.com',
+    description: 'Serverless edge compute platform powered by V8 isolates.',
+    signatures: {
+      apis: [/\.workers\.dev\//i],
+      headers: {
+        'cf-worker': /.+/i
+      }
+    }
+  },
+  {
+    id: 'convex',
+    name: 'Convex',
+    category: 'Cloud & Hosting',
+    website: 'https://www.convex.dev',
+    description: 'Reactive full-stack backend-as-a-service platform with real-time queries.',
+    signatures: {
+      apis: [/\.convex\.cloud/i, /\.convex\.site/i],
+      scripts: [/convex\/browser/i]
+    }
+  },
+  {
+    id: 'neon',
+    name: 'Neon Postgres',
+    category: 'Cloud & Hosting',
+    website: 'https://neon.tech',
+    description: 'Serverless Postgres database platform with branching.',
+    signatures: {
+      apis: [/\.neon\.tech/i]
+    }
+  },
+  {
+    id: 'turso',
+    name: 'Turso (libSQL)',
+    category: 'Cloud & Hosting',
+    website: 'https://turso.tech',
+    description: 'Edge-hosted SQLite/libSQL database platform.',
+    signatures: {
+      apis: [/\.turso\.io/i]
+    }
+  },
+  {
+    id: 'upstash',
+    name: 'Upstash',
+    category: 'Cloud & Hosting',
+    website: 'https://upstash.com',
+    description: 'Serverless Redis, Kafka, and QStash data platform.',
+    signatures: {
+      apis: [/\.upstash\.io/i]
+    }
+  },
+  {
+    id: 'resend',
+    name: 'Resend',
+    category: 'Cloud & Hosting',
+    website: 'https://resend.com',
+    description: 'Developer-focused transactional email API platform.',
+    signatures: {
+      apis: [/api\.resend\.com/i]
+    }
+  },
+  {
+    id: 'digitalocean',
+    name: 'DigitalOcean App Platform',
+    category: 'Cloud & Hosting',
+    website: 'https://www.digitalocean.com',
+    description: 'Cloud infrastructure and managed PaaS provider.',
+    signatures: {
+      headers: {
+        'x-do-app-origin': /.+/i,
+        'x-do-orig-status': /.+/i
+      }
+    }
   }
 ];

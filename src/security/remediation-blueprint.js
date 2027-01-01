@@ -227,7 +227,26 @@ export class RemediationBlueprint {
       });
     }
 
-    // 2. PostMessage / Cross-Window
+    // 2. PostMessage / Cross-Window (separate outbound targetOrigin vs inbound listener)
+    if (id.startsWith('POSTMESSAGE_WILDCARD_TARGET_ORIGIN') || id.startsWith('POSTMESSAGE_SENSITIVE_DATA_WILDCARD')) {
+      const isSensitive = id.startsWith('POSTMESSAGE_SENSITIVE_DATA_WILDCARD');
+      return finalize({
+        weakSection: `Outbound window.postMessage(data, "*") (${finding.parameter || 'client script'})`,
+        howHackersAbuse: isSensitive
+          ? 'Using targetOrigin "*" while dispatching token/auth/session fields lets any framing or opened third-party window intercept the outbound message payload.'
+          : 'Outbound targetOrigin "*" delivers messages to whatever origin currently occupies the target window. It is low-risk for public UI signals, but exposes data if private fields are ever added later.',
+        fixLanguage: 'javascript',
+        exactFix: [
+          '// Specify the exact expected recipient origin instead of "*":',
+          'const TARGET_ORIGIN = "https://partner.yourdomain.com";',
+          'targetWindow.postMessage({ type: "READY", payload }, TARGET_ORIGIN);'
+        ].join('\n'),
+        verifyFix: isSensitive
+          ? 'Confirm no auth tokens or secrets are dispatched via postMessage and verify targetOrigin matches the exact recipient origin.'
+          : 'Confirm only non-sensitive public state is sent, or replace "*" with the exact recipient origin.'
+      });
+    }
+
     if (cat === 'POSTMESSAGE' || id.includes('POSTMESSAGE')) {
       return finalize({
         weakSection: `window.addEventListener("message") handler (${finding.parameter || 'client script'})`,
@@ -244,6 +263,53 @@ export class RemediationBlueprint {
           '  outputEl.textContent = String(event.data.message || "");',
           '});'
         ].join('\n')
+      });
+    }
+
+    if (id.startsWith('WELLKNOWN_')) {
+      return finalize({
+        weakSection: `Discovery / Policy File (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Public metadata files either leak internal directory hints or carry stale vulnerability-disclosure contacts.',
+        fixLanguage: 'text',
+        exactFix: id === 'WELLKNOWN_ROBOTS_SENSITIVE_DISALLOW'
+          ? '# Remove secret paths from robots.txt and protect them with server-side auth + X-Robots-Tag: noindex, nofollow.'
+          : (id === 'WELLKNOWN_MANIFEST_OVERBROAD_SCOPE'
+            ? '{\n  "start_url": "/",\n  "scope": "/"\n}'
+            : 'Contact: mailto:security@yourdomain.com\nExpires: 2028-01-01T00:00:00.000Z\nPreferred-Languages: en')
+      });
+    }
+
+    if (id.startsWith('VENDOR_')) {
+      return finalize({
+        weakSection: `Third-Party Script Vendor (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'High-privilege third-party scripts run with full DOM access in your users’ browser; if compromised upstream, they can read page state and submit requests.',
+        fixLanguage: 'html',
+        exactFix: '<!-- Pin versioned URLs with Subresource Integrity (SRI) and restrict in CSP: -->\n<script src="https://cdn.example.com/lib@1.2.3/app.min.js"\n        integrity="sha384-REPLACE_WITH_REAL_HASH"\n        crossorigin="anonymous"></script>'
+      });
+    }
+
+    if (id.startsWith('PERM_API_')) {
+      return finalize({
+        weakSection: `Browser Permission API (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Without a Permissions-Policy header, third-party iframes or untrusted scripts can request sensitive browser APIs.',
+        fixLanguage: 'nginx',
+        exactFix: 'add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=(), clipboard-read=(self), usb=(), bluetooth=()" always;'
+      });
+    }
+
+    if (id.startsWith('LINK_')) {
+      const linkFixes = {
+        LINK_EXTERNAL_HTTP_FORM_ACTION: '<form method="POST" action="https://app.example.com/submit">\n<!-- Plus CSP: form-action \'self\'; -->',
+        LINK_BASE_TAG_EXTERNAL_ORIGIN: '<!-- Remove external <base href="..."> and enforce CSP: -->\nadd_header Content-Security-Policy "base-uri \'self\';" always;',
+        LINK_MIXED_CANONICAL_OR_PRELOAD: '<link rel="canonical" href="https://app.example.com/">',
+        LINK_TABNABBING_MISSING_REL: '<a href="https://external.example.com" target="_blank" rel="noopener noreferrer">Open</a>',
+        LINK_JAVASCRIPT_URI_HREF: '<button type="button" id="actionBtn">Run Action</button>\n// Attach listener via addEventListener("click", ...)'
+      };
+      return finalize({
+        weakSection: `HTML Link / Form Integrity (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Unsafe HTML link, form-action, or base-tag attributes weaken transport or script isolation.',
+        fixLanguage: 'html',
+        exactFix: linkFixes[id] || (finding.remediation || 'Enforce HTTPS URLs, safe link attributes, and strict CSP `base-uri`/`form-action`.')
       });
     }
 

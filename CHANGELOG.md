@@ -7,10 +7,23 @@ All notable changes to the **Underweb** project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **Finding Deduplication (`FindingDeduplicator`)**: Collapses repeated identical findings (such as `53×` outbound `postMessage` wildcard warnings) into a single grouped entry with `occurrences`, `(×N)` title suffix, unique line numbers, and up to 3 sample evidences.
+- **Score & Grade Consistency (`SecurityAnalyzer`)**: Suppresses misleading `[HIGH] Missing CSP` findings when main document headers were never captured (`PARTIALLY_ASSESSED` now reports grade `N/A`), and caps observed-header pages omitting CSP below Grade A (`<= 84`).
+- **Outbound vs. Inbound `postMessage` Guidance**: Separated plain-English explanations and fix snippets for outbound `targetOrigin: "*"` dispatches vs. inbound `addEventListener("message")` origin validation.
 - **CLI `--scope` Regression (`bin/underweb-cli.js`)**:
   - Passed `{ scopeRules: scope }` instead of `{ rawScopeRules: scope }` to `SecurityAnalyzer.analyze()` so `--scope` properly evaluates in-scope vs. out-of-scope URLs in headless CI audits.
 
 ### Added
+- **HTML Link, Base-Tag, Form-Action & Preload Integrity Auditor (`LinkIntegrityAuditor` — Category 48)**: Passively detects cleartext `http://` form actions on HTTPS pages, external/insecure `<base href>` tags, cleartext canonical/preload/stylesheet links, `target="_blank"` anchors missing `rel="noopener noreferrer"`, and inline `javascript:` URIs.
+- **Portable Custom Rule Pack Export/Import (`RulePackIO`)**: Export and import validated JSON rule packs (`customTemplates` + `secListWords`, 256 KB cap) directly inside Tab 06.
+- **Tab 05 Third-Party Vendor Blast-Radius Card**: Surfaces ranked external host risk scores (`0–100`), request counts, and risk drivers live inside Security & Privacy.
+- **Golden Real-Site Regression Fixtures (Suite 58)**: Added anonymized SPA, hardened SaaS (`100/100`), and e-commerce storefront regression fixtures.
+- **Signal Quality & Surrounding Source Context (`src/security/context-snippet.js`)**: Attaches bounded `±2` line source snippets around XSS/Leak/AST findings (rendered in Dashboard modal, Markdown reports, and HTML dossiers).
+- **Discovery & Policy File Auditor (`WellKnownAuditor` — Category 45)**: Passively audits captured `/.well-known/security.txt`, `/robots.txt`, and PWA `manifest.json` / `.webmanifest` files.
+- **Third-Party Vendor Blast-Radius Risk Scorer (`ThirdPartyRiskScorer` — Category 46)**: Scores external hosts `0–100` across JS execution, missing SRI, insecure HTTP, cookie/auth involvement, tracker classification, and error rates.
+- **Sensitive Browser API & Permissions-Policy Auditor (`BrowserPermissionAuditor` — Category 47)**: Cross-checks client usage of `getUserMedia`, `geolocation`, `clipboard.read`, `usb`, `bluetooth`, `serial`, `midi`, `display-capture`, `notifications`, and `BroadcastChannel` against `Permissions-Policy`.
+- **Printable Interactive HTML Dossier & CLI PR Comment Format**: Upgraded `ComplianceMatrix.exportHtmlDossier()` with `@media print` styling, interactive checkboxes, vendor risk ranking, `×N` badges, and escaped `codeSnippet` blocks; added `--format html` and `--format pr-comment` to `bin/underweb-cli.js`.
+- **Technology Signature Expansion (`207 → 240` unique)**: Added 33 signatures across Analytics (`umami`, `fathom`, `simple-analytics`, `heap`), Security (`cloudflare-turnstile`, `hcaptcha`, `recaptcha`, `arkose-labs`, `imperva`, `akamai-waf`), E-Commerce (`paddle`, `lemonsqueezy`, `gumroad`, `chargebee`, `klarna`), Backend (`hono`, `bun`, `deno`, `fastapi`, `gin`, `phoenix`), Infrastructure (`cloudflare-pages`, `cloudflare-workers`, `convex`, `neon`, `turso`, `upstash`, `resend`, `digitalocean`), and Libraries (`zod`, `framer-motion`, `radix-ui`, `shadcn-ui`).
 - **Authentication, Cache-Control, Redirect & Cookie Prefix Auditor (`AuthCacheAuditor` — Category 44)**:
   - Passively detects cacheable sensitive/authenticated `200` responses (`public`/`s-maxage`/`max-age>0`), shared-cache auth responses missing `Vary: Cookie/Authorization`, dynamic `Access-Control-Allow-Origin` missing `Vary: Origin`, HTTPS-to-HTTP downgrade redirects or tokens/codes in `Location` query strings (redacted in evidence), HTTP Basic auth challenges, and RFC 6265bis `__Host-`/`__Secure-` cookie prefix violations.
   - Integrated plain-English explanations (`PlainEnglishTranslator`) and exact remediation snippets (`RemediationBlueprint`).
@@ -28,8 +41,8 @@ All notable changes to the **Underweb** project will be documented in this file.
   - Added zero-dependency XSS-escaped inline SVG security score trend chart (`renderTrendChartSvg`) plotting up to the last 12 chronological saved snapshots.
 - **Batch Directory CLI Mode (`bin/underweb-cli.js --input-dir <dir>`)**:
   - Scans all `.har` and `.json` captures inside a directory, deduplicates identical findings, aggregates runtime/HTTP `5xx` bugs, emits unified SARIF 2.1.0, Markdown table, JSON, or summary reports, and enforces `--fail-on` CI exit codes.
-- **Automated Tests (Suites 55–56)**:
-  - Added `tests/suite55-hygiene-batch-trend.test.js` and `tests/suite56-authcache-hardening-scope.test.js` bringing the suite to **`1273 Passed, 0 Failed`**.
+- **Automated Tests (Suites 55–58)**:
+  - Added `tests/suite55-hygiene-batch-trend.test.js`, `tests/suite56-authcache-hardening-scope.test.js`, `tests/suite57-signal-cats45-47-exports.test.js`, and `tests/suite58-link-rulepack-golden.test.js` bringing the suite to **`1319 Passed, 0 Failed`**.
 
 ---
 

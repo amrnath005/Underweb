@@ -82,7 +82,7 @@ Underweb/
 │   ├── SECURITY_MODEL.md
 │   └── PRIVACY_MODEL.md
 │
-├── src/                              # 136 modular files across 13 directories
+├── src/                              # 143 modular files across 13 directories
 │   ├── background/                   # 4 files
 │   │   ├── service-worker.js         # Central background coordinator, MV3 lifecycle handler
 │   │   ├── message-router.js         # Action dispatching incl. CONTENT_ & DEVTOOLS_BODY_TELEMETRY

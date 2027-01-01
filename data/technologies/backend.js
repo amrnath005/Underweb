@@ -146,5 +146,82 @@ export const BACKEND_TECHNOLOGIES = [
         'x-powered-by': /Node\.js/i
       }
     }
+  },
+  {
+    id: 'hono',
+    name: 'Hono',
+    category: 'Backend / Server',
+    website: 'https://hono.dev',
+    description: 'Ultrafast Web Standards framework for Cloudflare Workers, Bun, Deno, and Node.js.',
+    signatures: {
+      headers: {
+        'x-powered-by': /^Hono$/i
+      }
+    }
+  },
+  {
+    id: 'bun',
+    name: 'Bun',
+    category: 'Backend / Server',
+    website: 'https://bun.sh',
+    description: 'All-in-one fast JavaScript runtime, bundler, and package manager.',
+    signatures: {
+      headers: {
+        'x-powered-by': /Bun/i,
+        'server': /^Bun\//i
+      }
+    }
+  },
+  {
+    id: 'deno',
+    name: 'Deno Deploy',
+    category: 'Backend / Server',
+    website: 'https://deno.com/deploy',
+    description: 'Globally distributed JavaScript/TypeScript edge runtime.',
+    signatures: {
+      headers: {
+        'server': /deno/i,
+        'x-deno-execution-id': /.+/i
+      }
+    }
+  },
+  {
+    id: 'fastapi',
+    name: 'FastAPI',
+    category: 'Backend / Server',
+    website: 'https://fastapi.tiangolo.com',
+    description: 'Modern, high-performance Python web framework built on Starlette and Pydantic.',
+    signatures: {
+      headers: {
+        'server': /^uvicorn$/i
+      },
+      apis: [/\/openapi\.json$/i, /\/docs\/oauth2-redirect/i]
+    }
+  },
+  {
+    id: 'gin',
+    name: 'Gin (Go)',
+    category: 'Backend / Server',
+    website: 'https://gin-gonic.com',
+    description: 'High-performance HTTP web framework written in Go.',
+    signatures: {
+      headers: {
+        'x-powered-by': /Gin/i
+      }
+    }
+  },
+  {
+    id: 'phoenix',
+    name: 'Phoenix (Elixir)',
+    category: 'Backend / Server',
+    website: 'https://www.phoenixframework.org',
+    description: 'Productive, fault-tolerant web framework written in Elixir.',
+    signatures: {
+      headers: {
+        'server': /Cowboy/i
+      },
+      dom: ['[data-phx-main]', '[data-phx-session]'],
+      scripts: [/phoenix_live_view/i]
+    }
   }
 ];

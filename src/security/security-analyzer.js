@@ -68,6 +68,12 @@ import { RemediationBlueprint } from './remediation-blueprint.js';
 import { RuntimeBugAnalyzer } from './runtime-bug-analyzer.js';
 import { ResponseHygieneAuditor } from './response-hygiene-auditor.js';
 import { AuthCacheAuditor } from './auth-cache-auditor.js';
+import { WellKnownAuditor } from './well-known-auditor.js';
+import { ThirdPartyRiskScorer } from './third-party-risk-scorer.js';
+import { BrowserPermissionAuditor } from './browser-permission-auditor.js';
+import { LinkIntegrityAuditor } from './link-integrity-auditor.js';
+import { FindingDeduplicator } from './finding-deduplicator.js';
+import { extractContextSnippet } from './context-snippet.js';
 import { FindingModel } from './finding-model.js';
 
 export const SECURITY_STATES = {
@@ -521,6 +527,10 @@ export class SecurityAnalyzer {
     const metaCsp = runtime.domMetrics?.metaTags?.['content-security-policy'] || [];
     const cspReport = CspAnalyzer.analyze(rawCsp, reportOnlyCsp, metaCsp, mainUrl);
     cspReport.findings.forEach(f => {
+      // Do not emit misleading [HIGH] Missing CSP when main document headers were never captured (e.g., pre-existing tab)
+      if (f.id === 'CSP_COMPREHENSIVE_MISSING' && !hasMainHeaders) {
+        return;
+      }
       if (f.id === 'CSP_COMPREHENSIVE_MISSING' && allFindings.some(x => x.header === 'Content-Security-Policy' || x.id === 'MISSING_CSP')) {
         return;
       }
@@ -1029,6 +1039,70 @@ export class SecurityAnalyzer {
     }
 
     // -------------------------------------------------------------
+    // CATEGORY 45: Well-Known, robots.txt & PWA Manifest Hygiene
+    // -------------------------------------------------------------
+    const wellKnownReport = WellKnownAuditor.analyze(sessionSnapshot);
+    if (Array.isArray(wellKnownReport.findings)) {
+      wellKnownReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: 0,
+          scoreExplanation: `Discovery/policy hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 46: Third-Party Vendor Blast-Radius Risk Scorer
+    // -------------------------------------------------------------
+    const thirdPartyRiskReport = ThirdPartyRiskScorer.analyze(sessionSnapshot, typeof sriReport !== 'undefined' ? sriReport : {});
+    if (Array.isArray(thirdPartyRiskReport.findings)) {
+      thirdPartyRiskReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: false,
+          scoreDeduction: f.severity === 'HIGH' ? 4 : 0,
+          scoreExplanation: `Third-party vendor risk: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 47: Sensitive Browser API & Permissions-Policy Auditor
+    // -------------------------------------------------------------
+    const browserPermReport = BrowserPermissionAuditor.analyze(sessionSnapshot, rawHeaders);
+    if (Array.isArray(browserPermReport.findings)) {
+      browserPermReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: 0,
+          scoreExplanation: `Browser permission API hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 48: HTML Link, Base-Tag, Form-Action & Preload Integrity
+    // -------------------------------------------------------------
+    const linkIntegrityReport = LinkIntegrityAuditor.analyze(sessionSnapshot);
+    if (Array.isArray(linkIntegrityReport.findings)) {
+      linkIntegrityReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'HIGH' ? 4 : 0,
+          scoreExplanation: `HTML link/form integrity: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
     // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
     // -------------------------------------------------------------
     const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
@@ -1061,10 +1135,25 @@ export class SecurityAnalyzer {
     const rawCategoryTotal = transportScore + headersScore + mixedScore + cookieScore + isolationScore;
     const boundedDependencyPenalty = Math.min(10, dependencyDeductions);
     const totalScore = Math.max(0, Math.round(rawCategoryTotal - boundedDependencyPenalty));
-    const boundedScore = Math.max(0, Math.min(100, totalScore));
+    let boundedScore = Math.max(0, Math.min(100, totalScore));
+
+    const baselineSummary = {
+      isHttps,
+      cspActive: !!(headerReport && headerReport.csp && (headerReport.csp.present || headerReport.csp.raw)),
+      hstsActive: !!(headerReport && headerReport.hsts && (headerReport.hsts.present || headerReport.hsts.raw)),
+      clickjackingProtected: !!(headerReport && headerReport.clickjacking && headerReport.clickjacking.protected),
+      nosniffActive: !!(headerReport && ((headerReport.xcto && headerReport.xcto.present) || (headerReport.xContentTypeOptions && headerReport.xContentTypeOptions.raw))),
+      referrerPolicyActive: (headerReport && headerReport.referrerPolicy && (headerReport.referrerPolicy.policy || headerReport.referrerPolicy.raw)) || null
+    };
+
+    // Consistency guard: never award Grade A when headers were observed and CSP is absent
+    if (state === SECURITY_STATES.ASSESSED && hasMainHeaders && !baselineSummary.cspActive && boundedScore >= 85) {
+      boundedScore = 84;
+    }
 
     let grade = 'F';
-    if (boundedScore >= 85) grade = 'A';
+    if (state === SECURITY_STATES.PARTIALLY_ASSESSED) grade = 'N/A';
+    else if (boundedScore >= 85) grade = 'A';
     else if (boundedScore >= 70) grade = 'B';
     else if (boundedScore >= 50) grade = 'C';
     else if (boundedScore >= 30) grade = 'D';
@@ -1098,21 +1187,20 @@ export class SecurityAnalyzer {
       totalDeductions: 100 - boundedScore
     };
 
-    const baselineSummary = {
-      isHttps,
-      cspActive: !!(headerReport && headerReport.csp && (headerReport.csp.present || headerReport.csp.raw)),
-      hstsActive: !!(headerReport && headerReport.hsts && (headerReport.hsts.present || headerReport.hsts.raw)),
-      clickjackingProtected: !!(headerReport && headerReport.clickjacking && headerReport.clickjacking.protected),
-      nosniffActive: !!(headerReport && ((headerReport.xcto && headerReport.xcto.present) || (headerReport.xContentTypeOptions && headerReport.xContentTypeOptions.raw))),
-      referrerPolicyActive: (headerReport && headerReport.referrerPolicy && (headerReport.referrerPolicy.policy || headerReport.referrerPolicy.raw)) || null
-    };
-
     // Standardized finding formatting conforming strictly to the 7-property contract:
     // title, severity, evidence, confidence, explanation, remediation, limitations.
     const parsedScopeRules = ScopeManager.parseRules(rawScopeRules);
     const scopeAudit = ScopeManager.evaluateSession(sessionSnapshot, rawScopeRules);
+    const scriptBodyByUrl = new Map();
+    if (Array.isArray(discoveredScriptBodies)) {
+      discoveredScriptBodies.forEach(sc => {
+        if (sc && sc.url && sc.content && !scriptBodyByUrl.has(sc.url)) {
+          scriptBodyByUrl.set(sc.url, String(sc.content));
+        }
+      });
+    }
 
-    const standardizedFindings = allFindings.map(f => {
+    const rawStandardizedFindings = allFindings.map(f => {
       const sev = f.severity || 'LOW';
       const id = f.id || f.header || (f.title ? f.title.replace(/\s+/g, '_').toUpperCase() : 'SECURITY_FINDING');
       const deduction = f.scoreDeduction !== undefined ? f.scoreDeduction : Math.abs(f.scoreImpact || 0);
@@ -1127,6 +1215,12 @@ export class SecurityAnalyzer {
       const isConfirmedExploit = f.isConfirmedExploit !== undefined ? f.isConfirmedExploit : (f.category === 'LEAKS' || id === 'PLAINTEXT_HTTP');
       const targetCheckUrl = f.affectedUrl && String(f.affectedUrl).startsWith('http') ? f.affectedUrl : mainUrl;
       const scopeVerdict = ScopeManager.evaluateUrl(targetCheckUrl, parsedScopeRules, primaryApex || primaryDomain);
+      const lineNum = f.line || f.startLine || 1;
+      const colNum = f.column || f.startColumn || 1;
+      const matchedSource = scriptBodyByUrl.get(f.affectedUrl) || (f.source && scriptBodyByUrl.get(f.source)) || '';
+      const codeSnippet = (matchedSource && (f.category === 'XSS' || f.category === 'LEAKS' || String(id).startsWith('AST_') || String(id).startsWith('JS_AST_')))
+        ? extractContextSnippet(matchedSource, lineNum, colNum, 2, 140)
+        : '';
       const normalizedItem = {
         ...f,
         id,
@@ -1149,15 +1243,20 @@ export class SecurityAnalyzer {
         scoreExplanation: f.scoreExplanation || `Deducted ${deduction} points from security posture score for ${f.title || id}.`,
         resourceScope: f.resourceScope || (f.isMainDocument ? 'MAIN_DOCUMENT' : 'SUBRESOURCE'),
         partyScope: f.partyScope || (f.isFirstParty ? 'FIRST_PARTY' : 'THIRD_PARTY'),
-        line: f.line || f.startLine || 1,
-        column: f.column || f.startColumn || 1,
-        blueprint: RemediationBlueprint.build({ ...f, id, category: f.category, cwe: f.cwe, severity: sev, explanation, remediation, line: f.line || f.startLine || 1, column: f.column || f.startColumn || 1, affectedUrl: f.affectedUrl || mainUrl }, { detectedTechs }),
+        line: lineNum,
+        column: colNum,
+        ...(codeSnippet ? { codeSnippet } : {}),
+        blueprint: RemediationBlueprint.build({ ...f, id, category: f.category, cwe: f.cwe, severity: sev, explanation, remediation, line: lineNum, column: colNum, affectedUrl: f.affectedUrl || mainUrl }, { detectedTechs }),
         plainEnglish: PlainEnglishTranslator.translateFinding({ ...f, id, category: f.category, cwe: f.cwe, explanation, remediation }),
         fieldGuide: ReconIntelligencePack.lookupFieldGuide({ ...f, id, category: f.category, cwe: f.cwe, affectedUrl: f.affectedUrl || mainUrl })
       };
       normalizedItem.bountyTriage = BountyTriageFilter.classifyFinding(normalizedItem);
       return normalizedItem;
     });
+
+    // Smart deduplication collapses repeated identical findings (e.g. 53x postMessage wildcard -> 1 with occurrences: 53)
+    const dedupResult = FindingDeduplicator.deduplicate(rawStandardizedFindings);
+    const standardizedFindings = dedupResult.findings;
 
     const bountyTriageStats = BountyTriageFilter.filter(standardizedFindings, 'ALL').stats;
 
@@ -1258,6 +1357,12 @@ export class SecurityAnalyzer {
       runtimeBugs: runtimeBugReport,
       responseHygiene: responseHygieneReport,
       authCache: authCacheReport,
+      wellKnown: wellKnownReport,
+      thirdPartyRisk: thirdPartyRiskReport,
+      browserPermissions: browserPermReport,
+      linkIntegrity: linkIntegrityReport,
+      rawFindingsCount: dedupResult.rawCount,
+      collapsedDuplicatesCount: dedupResult.collapsedCount,
       bundleArtifactsCount: Array.isArray(runtime.bundleArtifacts) ? runtime.bundleArtifacts.length : 0,
       endpoints: endpointReport.endpoints,
       endpointStats: endpointReport.stats,
@@ -1391,6 +1496,25 @@ export class SecurityAnalyzer {
         cacheableSensitive: [], corsMissingVaryOrigin: [], unsafeRedirects: [], basicAuthChallenges: [], cookiePrefixViolations: [], missingVaryCookie: [], findings: [],
         stats: { cacheableSensitiveCount: 0, corsMissingVaryOriginCount: 0, unsafeRedirectsCount: 0, basicAuthChallengesCount: 0, cookiePrefixViolationsCount: 0, missingVaryCookieCount: 0 }
       },
+      wellKnown: {
+        securityTxt: { observed: false, hasContact: false, expired: false, expiresAt: null },
+        robotsSensitivePaths: [], manifestIssues: [], findings: [],
+        stats: { securityTxtObserved: false, robotsSensitiveCount: 0, manifestIssuesCount: 0 }
+      },
+      thirdPartyRisk: {
+        vendors: [], highestRiskVendor: null, findings: [],
+        stats: { totalVendors: 0, highRiskCount: 0, mediumRiskCount: 0, lowRiskCount: 0 }
+      },
+      browserPermissions: {
+        detectedApis: [], unrestrictedApis: [], findings: [],
+        stats: { detectedCount: 0, unrestrictedCount: 0 }
+      },
+      linkIntegrity: {
+        httpFormActions: [], externalBaseTags: [], insecureLinks: [], tabnabbingAnchors: [], javascriptUris: [], findings: [],
+        stats: { httpFormActionsCount: 0, externalBaseTagsCount: 0, insecureLinksCount: 0, tabnabbingAnchorsCount: 0, javascriptUrisCount: 0 }
+      },
+      rawFindingsCount: 0,
+      collapsedDuplicatesCount: 0,
       bundleArtifactsCount: 0,
       veteranChains: [],
       hardeningPack: { platform: 'Nginx', filename: 'underweb-security-headers.conf', language: 'nginx', missingControls: [], content: '' },

@@ -34,6 +34,7 @@ import { ActiveVerificationInterface } from '../../security/active-verifier.js';
 import { BountyTriageFilter } from '../../security/bounty-triage-filter.js';
 import { HarExporter } from '../../security/har-exporter.js';
 import { HarImporter } from '../../security/har-importer.js';
+import { RulePackIO } from '../../security/rule-pack-io.js';
 import { KNOWLEDGE_BASE } from '../../../data/providers.js';
 import { StorageManager } from '../../storage/indexeddb.js';
 import { TimeUtils } from '../../utils/time-utils.js';
@@ -1619,6 +1620,31 @@ function renderSecurityTab(cookies) {
       : 'No uncaught JS crashes, unhandled rejections, broken scripts, or server 5xx errors observed on this page.';
   }
 
+  // 9c. Third-Party Vendor Blast-Radius Ranking (Category 46)
+  const tpr = sec.thirdPartyRisk || { vendors: [], stats: { totalVendors: 0, highRiskCount: 0 } };
+  const tprBadge = document.getElementById('thirdPartyRiskBadge');
+  const tprList = document.getElementById('thirdPartyRiskList');
+  if (tprBadge) {
+    const tv = tpr.stats?.totalVendors || 0;
+    const hr = tpr.stats?.highRiskCount || 0;
+    tprBadge.textContent = hr > 0 ? `${tv} Vendor${tv === 1 ? '' : 's'} (${hr} High)` : `${tv} Vendor${tv === 1 ? '' : 's'}`;
+    tprBadge.className = `badge ${hr > 0 ? 'badge-rose' : (tv > 0 ? 'badge-amber' : 'badge-emerald')}`;
+  }
+  if (tprList) {
+    const vendors = Array.isArray(tpr.vendors) ? tpr.vendors : [];
+    if (vendors.length === 0) {
+      tprList.innerHTML = 'No external third-party hosts observed on this session.';
+    } else {
+      tprList.innerHTML = vendors.slice(0, 12).map(v => {
+        const cls = v.tier === 'HIGH' ? 'badge-rose' : (v.tier === 'MEDIUM' ? 'badge-amber' : 'badge-emerald');
+        return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 8px; margin-bottom:6px; background:var(--bg-muted); border-radius:4px; flex-wrap:wrap;">
+          <span><code>${escapeHtml(v.host)}</code> <span style="color:var(--text-muted);">(${escapeHtml(v.requests)} reqs)</span></span>
+          <span><span class="badge ${cls}" style="font-size:10px;">${escapeHtml(v.riskScore)}/100 ${escapeHtml(v.tier)}</span> <span style="color:var(--text-secondary); margin-left:6px;">${escapeHtml((v.reasons || []).join(', ') || 'low-risk asset')}</span></span>
+        </div>`;
+      }).join('');
+    }
+  }
+
   // 10. Findings List with Live Search, Severity Filter, Signal-First Triage & Click-to-Inspect
   currentSecurityFindings = Array.isArray(sec.findings) ? sec.findings : [];
   const findingsList = document.getElementById('securityFindingsList');
@@ -2535,6 +2561,47 @@ function renderBugBountyTab(sec) {
     });
   }
 
+  const btnExportRules = document.getElementById('btnExportCustomRules');
+  if (btnExportRules && !btnExportRules._bound) {
+    btnExportRules._bound = true;
+    btnExportRules.addEventListener('click', () => {
+      const jsonPack = RulePackIO.exportPack(
+        tplTextarea ? tplTextarea.value : '',
+        secListInput ? secListInput.value : ''
+      );
+      downloadBlob(jsonPack, 'underweb-rule-pack.json', 'application/json');
+      if (rulesStatus) rulesStatus.textContent = 'Exported underweb-rule-pack.json';
+    });
+  }
+
+  const btnImportRules = document.getElementById('btnImportCustomRules');
+  const importRulesInput = document.getElementById('importCustomRulesFile');
+  if (btnImportRules && importRulesInput && !btnImportRules._bound) {
+    btnImportRules._bound = true;
+    btnImportRules.addEventListener('click', () => importRulesInput.click());
+    importRulesInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const res = RulePackIO.importPack(await file.text());
+        if (!res.ok) {
+          if (rulesStatus) rulesStatus.textContent = `Import error: ${res.errors[0] || 'Invalid rule pack'}`;
+          return;
+        }
+        if (tplTextarea) tplTextarea.value = res.rawTemplates;
+        if (secListInput) secListInput.value = res.rawSecListWords;
+        localStorage.setItem('uw-custom-templates', res.rawTemplates);
+        localStorage.setItem('uw-custom-seclist', res.rawSecListWords);
+        if (rulesStatus) rulesStatus.textContent = `Imported ${res.templates.length} rule(s), ${res.secListWords.length} keyword(s).`;
+        renderSecurityTab(lastObservedCookies);
+      } catch (err) {
+        if (rulesStatus) rulesStatus.textContent = `Import failed: ${err?.message || 'Read error'}`;
+      } finally {
+        importRulesInput.value = '';
+      }
+    });
+  }
+
   // 6. SecLists Passive Route & Parameter Intelligence
   const secList = sec.secListIntel || { hits: [], stats: {} };
   const secBadge = document.getElementById('secListHitsBadge');
@@ -2627,6 +2694,7 @@ function showFindingModal(f) {
         <span class="badge badge-neutral" style="font-size: 12px; padding: 4px 10px;">Party: ${escapeHtml(f.partyScope || 'FIRST_PARTY')}</span>
         <span class="badge ${f.confidence === 'HIGH' ? 'badge-emerald' : 'badge-amber'}" style="font-size: 12px; padding: 4px 10px;">Confidence: ${escapeHtml(f.confidence || 'HIGH')}</span>
         <span class="badge ${f.isConfirmedExploit ? 'badge-rose' : (f.isControlMissing ? 'badge-amber' : 'badge-neutral')}" style="font-size: 12px; padding: 4px 10px;">Type: ${f.isConfirmedExploit ? 'Confirmed Exploit Path' : (f.isControlMissing ? 'Missing Defense Control' : 'Potential Misconfiguration')}</span>
+        ${f.occurrences > 1 ? `<span class="badge badge-amber" style="font-size: 12px; padding: 4px 10px;">Occurrences: ×${escapeHtml(f.occurrences)}</span>` : ''}
         ${f.scoreDeduction > 0 ? `<span class="badge badge-rose" style="font-size: 12px; padding: 4px 10px;">Score Impact: -${escapeHtml(f.scoreDeduction)} pts</span>` : '<span class="badge badge-emerald" style="font-size: 12px; padding: 4px 10px;">No score penalty</span>'}
       </div>
 
@@ -2652,6 +2720,13 @@ function showFindingModal(f) {
           <div class="finding-field-value" style="color: #10b981;">${escapeHtml(f.expected || 'Active')}</div>
         </div>
       </div>
+
+      ${f.codeSnippet ? `
+        <div>
+          <div class="finding-field-label">Surrounding Source Context (±2 Lines)</div>
+          <pre style="margin:0; padding:10px; border-radius:6px; background:var(--bg-muted); border-left:3px solid #f59e0b; font-size:11.5px; font-family:var(--font-mono); overflow-x:auto; white-space:pre;">${escapeHtml(f.codeSnippet)}</pre>
+        </div>
+      ` : ''}
 
       <div>
         <div class="finding-field-label">Technical Details & Risk Assessment</div>

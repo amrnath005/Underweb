@@ -13,7 +13,8 @@ import { SecurityAnalyzer } from '../src/security/security-analyzer.js';
 import { SarifGenerator } from '../src/security/sarif-generator.js';
 import { SessionDiffEngine } from '../src/security/session-diff-engine.js';
 import { HardeningPackGenerator } from '../src/security/hardening-pack-generator.js';
-import { buildExecutiveMarkdown } from '../src/ui/dashboard/panels/export-utils.js';
+import { ComplianceMatrix } from '../src/security/compliance-matrix.js';
+import { buildExecutiveMarkdown, buildPrCommentMarkdown } from '../src/ui/dashboard/panels/export-utils.js';
 
 function parseArgs(argv) {
   const opts = {
@@ -59,7 +60,7 @@ Options:
   -d, --input-dir <dir>   Batch-audit all .har / .json files inside a directory
   -b, --baseline <path>   Optional baseline HAR/JSON for regression gating (single-file mode)
   -s, --scope <rules>     Optional scope rules (e.g. "*.example.com,-staging.example.com")
-  -f, --format <type>     Output format: summary | markdown | sarif | json | hardening (default: summary)
+  -f, --format <type>     Output format: summary | markdown | pr-comment | html | sarif | json | hardening (default: summary)
   -p, --platform <name>   Hardening target (auto | nginx | vercel | netlify | nextjs | express | django | fastapi | apache | caddy | cf-worker | ...)
   -o, --output <path>     Write formatted report to file instead of stdout
       --fail-on <level>   Fail threshold: CRITICAL | HIGH | MEDIUM | LOW | NONE (default: HIGH)
@@ -188,6 +189,10 @@ function main() {
     rendered = pack.content;
     writeOrPrint(rendered, opts.output);
     process.exit(0);
+  } else if (opts.format === 'html') {
+    rendered = ComplianceMatrix.exportHtmlDossier(report, report.detectedTechs || []);
+  } else if (opts.format === 'pr-comment' || opts.format === 'pr') {
+    rendered = buildPrCommentMarkdown(report, gate, diff);
   } else if (opts.format === 'sarif') {
     rendered = SarifGenerator.serialize(report.findings, { targetUrl: session.url });
   } else if (opts.format === 'markdown' || opts.format === 'md') {

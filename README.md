@@ -10,7 +10,7 @@ A local-first, **strictly passive** Manifest V3 browser extension and zero-depen
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/amrnath005/Underweb/actions/workflows/ci.yml/badge.svg)](https://github.com/amrnath005/Underweb/actions)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success.svg)](manifest.json)
-[![Tests: 1273 Passed](https://img.shields.io/badge/Tests-1273%20Passed-emerald.svg)](tests/test-runner.js)
+[![Tests: 1319 Passed](https://img.shields.io/badge/Tests-1319%20Passed-emerald.svg)](tests/test-runner.js)
 [![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero%20(Local--First)-blueviolet.svg)](#privacy--permissions)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Web%20Playground-orange.svg)](https://amrnath005.github.io/Underweb/)
 
@@ -34,13 +34,13 @@ Most browser inspectors either match superficial URL strings or dump noisy warni
 
 | Metric | Value |
 | :--- | :--- |
-| **Technology Signatures** | **207 unique** across `19` modular packs (`npm run validate`: `0` errors) |
-| **Security & Bug Categories** | **44 passive categories** orchestrated by `SecurityAnalyzer` |
+| **Technology Signatures** | **240 unique** across `19` modular packs (`npm run validate`: `0` errors) |
+| **Security & Bug Categories** | **48 passive categories** orchestrated by `SecurityAnalyzer` |
 | **Inspection Surfaces** | Toolbar Popup · **20-Panel Grouped Dashboard** · **MV3 DevTools Panel** · **Headless CLI** |
 | **Hardening Pack Targets** | **14 templates** (Nginx, Apache, Caddy, Vercel, Netlify, Next.js, Middleware, Cloudflare, Cloudflare Worker, Supabase RLS, Express, Django, FastAPI, GitHub Actions CI) |
 | **Threat-Chain Synthesis** | **8 multi-layer chains** (`SeniorChainReasoner`) |
-| **Source & Build Footprint** | `136` files across `13` `src/` directories (`150` JS files validated in Edge/Firefox builds) |
-| **Automated Verification** | **1273 Passed, 0 Failed** (`29` `.test.js` suites + `test-runner.js`) · **9/9** real-browser smoke checks |
+| **Source & Build Footprint** | `143` files across `13` `src/` directories (`157` JS files validated in Edge/Firefox builds) |
+| **Automated Verification** | **1319 Passed, 0 Failed** (`31` `.test.js` suites + `test-runner.js`) · **10/10** real-browser smoke checks |
 
 ---
 
@@ -86,6 +86,8 @@ Listens to `chrome.devtools.network.onRequestFinished` and calls `getContent()` 
 - **Live Runtime Bugs, Errors & HTTP Failures (Category 42)** — Captures uncaught JS exceptions (`file:line:col`), unhandled Promise rejections, broken DOM assets & dangling third-party `<script>` loads (`CWE-829`), auto-redacted `console.error` leaks, and HTTP `4xx`/`5xx`/CORS `status=0` failures.
 - **Modern Response, Banner & Download Hygiene (Category 43)** — Passively flags `Permissions-Policy` hardware/payment wildcards (`*`), exact `Server`/`X-Powered-By` version banners, inline `image/svg+xml` without `attachment` or `CSP sandbox`, logout routes missing `Clear-Site-Data`, `Timing-Allow-Origin: *` on API/sensitive routes, downloadable files missing `attachment`/`nosniff`, and API/internal routes missing `X-Robots-Tag: noindex`.
 - **Auth, Cache-Control, Redirect & Cookie Prefix Hygiene (Category 44)** — Flags cacheable sensitive/authenticated `200` responses, shared-cache auth responses missing `Vary: Cookie/Authorization`, dynamic CORS missing `Vary: Origin`, HTTPS-to-HTTP downgrade or token-leaking `Location` redirects (redacted in evidence), HTTP Basic auth challenges, and RFC 6265bis `__Host-`/`__Secure-` cookie prefix violations.
+- **Discovery Files, Vendor Risk, Permissions & Link Integrity (Categories 45–48)** — Passively audits `/.well-known/security.txt`, `robots.txt`, and PWA manifests (`WellKnownAuditor`), ranks third-party script vendors `0–100` by blast radius (`ThirdPartyRiskScorer`), cross-checks client hardware/clipboard Web API calls against `Permissions-Policy` (`BrowserPermissionAuditor`), and checks HTML `<form action>`, `<base href>`, `<link>`, `_blank` anchors, and `javascript:` URIs (`LinkIntegrityAuditor`).
+- **Smart Deduplication, Score Integrity & Source Snippets** — `FindingDeduplicator` collapses identical repeated findings into a single grouped row (`×N`), `extractContextSnippet` attaches `±2` lines of source context around JS/DOM/Leak hits, and `SecurityAnalyzer` guarantees `PARTIALLY_ASSESSED` tabs report `N/A` and pages missing CSP cannot earn Grade A.
 - **Secret, Error & Internal Exposure Scanning (`LeakDetector` v2)** — Detects DB connection URIs, private keys, SQL/ORM/Go/Rails/GraphQL stack traces, 25+ cloud/AI/CI/webhook tokens (AWS, Stripe, GitHub, GitLab, OpenAI, Anthropic, Hugging Face, Groq, Resend, Linear, PlanetScale, npm, PyPI, Shopify, Square, Mailgun, Slack/Discord webhooks, hardcoded Bearer JWTs), generic high-entropy assigned secrets (with placeholder/UUID suppression), debug mode flags, and internal RFC1918 IPs — with exact `line:column` coordinates and masking by default.
 - **Static JS AST & Cross-Chunk Taint Auditing (`JsAstAuditor`)** — Zero-dependency parser, deobfuscator, lazy `import()` scanner, and cross-chunk linker surfacing `AST_DYNAMIC_EVAL_TAINTED`, `AST_DOM_XSS_UNSANITIZED`, `AST_OPEN_REDIRECT_TAINTED`, and `AST_PROTOTYPE_DYNAMIC_KEY` alongside checks for missing `postMessage` origin validation, Web Storage token writes, `Math.random()` tokens, nested-quantifier ReDoS regexes, and source-map security `TODO`/`FIXME` comments.
 - **GraphQL SDL & API Reverse-Engineering** — Reconstructs OpenAPI specs (YAML/JSON) and `.graphql` SDL schemas (from observed queries, variables, and `__schema` introspection), plus cross-session schema drift comparisons.
@@ -118,8 +120,8 @@ flowchart TD
     end
 
     subgraph Core ["Passive Analysis Engines (Node & Browser)"]
-        FE["FingerprintEngine (207 Signatures)"]
-        SEC["SecurityAnalyzer (44 Categories)"]
+        FE["FingerprintEngine (240 Signatures)"]
+        SEC["SecurityAnalyzer (48 Categories)"]
         AST["JsAstAuditor + CrossChunkLinker"]
         BUG["RuntimeBugAnalyzer + LeakDetector v2"]
         EXP["SARIF 2.1.0 / HAR 1.2 / Hardening / DiffEngine"]
@@ -180,6 +182,10 @@ npm run audit -- --input-dir ./captures --format sarif --output reports/batch.sa
 # Emit a ready-to-deploy security hardening config directly from a capture
 npm run audit -- --input capture.har --format hardening --platform caddy --output Caddyfile.security
 
+# Export printable standalone HTML dossier or GitHub/GitLab PR comment card
+npm run audit -- --input capture.har --format html --output reports/dossier.html --fail-on NONE
+npm run audit -- --input current.har --baseline baseline.har --format pr-comment --output reports/pr.md
+
 # Compare against a baseline capture for header/5xx/SRI/GraphQL regressions
 npm run audit -- --input current.har --baseline baseline.har --scope "*.example.com,-staging.example.com" --format markdown --output report.md
 ```
@@ -190,7 +196,7 @@ npm run audit -- --input current.har --baseline baseline.har --scope "*.example.
 | `-d, --input-dir <dir>` | Batch-audit all `.har` / `.json` captures in a directory (deduplicated) |
 | `-b, --baseline <path>` | Optional baseline capture for `SessionDiffEngine` v2 regression gating (single-file mode) |
 | `-s, --scope <rules>` | Optional scope filter (e.g., `"*.example.com,-staging.example.com"`) |
-| `-f, --format <type>` | `summary` \| `markdown` \| `sarif` \| `json` \| `hardening` (default: `summary`) |
+| `-f, --format <type>` | `summary` \| `markdown` \| `pr-comment` \| `html` \| `sarif` \| `json` \| `hardening` (default: `summary`) |
 | `-p, --platform <name>` | Hardening target for `--format hardening` (`auto`, `nginx`, `caddy`, `apache`, `vercel`, `netlify`, `nextjs`, `express`, `django`, `fastapi`, `cf-worker`, ...) |
 | `-o, --output <path>` | Write report to file (creates parent directories automatically) |
 | `--fail-on <level>` | `CRITICAL` \| `HIGH` \| `MEDIUM` \| `LOW` \| `NONE` (default: `HIGH`) |
@@ -201,9 +207,9 @@ npm run audit -- --input current.har --baseline baseline.har --scope "*.example.
 ## Development & Verification Scripts
 
 ```bash
-npm test            # Zero-dependency Node test suite (1273 Passed, 0 Failed — Suites 1–56)
-npm run validate    # Validates all 207 unique technology signatures (0 errors, 0 warnings)
-npm run smoke       # Real-browser headless Chromium/Edge DOM smoke check (9 checks)
+npm test            # Zero-dependency Node test suite (1319 Passed, 0 Failed — Suites 1–58)
+npm run validate    # Validates all 240 unique technology signatures (0 errors, 0 warnings)
+npm run smoke       # Real-browser headless Chromium/Edge DOM smoke check (10 checks)
 npm run build:edge  # Packages & validates dist/Underweb-Edge.zip
 npm run build:firefox # Packages & validates dist/Underweb-Firefox.zip
 npm run build:all   # Builds Edge and Firefox packages sequentially
@@ -218,7 +224,7 @@ Tagging a release (`git tag v1.4.0 && git push --tags`) triggers [`.github/workf
 ```text
 Underweb/
 ├── bin/underweb-cli.js        # Zero-dependency headless HAR/JSON CI auditor (--input & --input-dir)
-├── data/                      # 19 tech packs (207 signatures), templates & demo snapshots
+├── data/                      # 19 tech packs (240 signatures), templates & demo snapshots
 ├── dist/                      # Packaged Underweb-Edge.zip & Underweb-Firefox.zip
 ├── docs/                      # Complete technical documentation & store listing guide
 │   ├── README.md              # Documentation hub
@@ -232,8 +238,8 @@ Underweb/
 │   ├── PROJECT_SPEC.md        # Foundational product spec
 │   └── IMPLEMENTATION_PLAN.md # Initial engineering milestones
 ├── scripts/                   # 6 packagers, signature validator & icon tools
-├── src/                       # 136 files across 13 directories (incl. dashboard/panels/)
-├── tests/                     # 29 *.test.js modules, test-runner.js & browser-smoke.mjs
+├── src/                       # 143 files across 13 directories (incl. dashboard/panels/)
+├── tests/                     # 31 *.test.js modules, test-runner.js & browser-smoke.mjs
 ├── .github/workflows/         # ci.yml (Node 18/20/22 matrix) & release.yml
 ├── manifest.json              # Manifest V3 (Chrome / Edge / Firefox)
 ├── package.json               # Scripts, bin & version (v1.4.0)

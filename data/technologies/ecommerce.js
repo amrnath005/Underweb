@@ -79,5 +79,60 @@ export const ECOMMERCE_TECHNOLOGIES = [
       globals: ['dw'],
       scripts: [/demandware\.static/i]
     }
+  },
+  {
+    id: 'paddle',
+    name: 'Paddle',
+    category: 'E-Commerce',
+    website: 'https://www.paddle.com',
+    description: 'Merchant of record platform for SaaS billing and subscriptions.',
+    signatures: {
+      globals: ['Paddle'],
+      scripts: [/cdn\.paddle\.com\/paddle/i]
+    }
+  },
+  {
+    id: 'lemonsqueezy',
+    name: 'Lemon Squeezy',
+    category: 'E-Commerce',
+    website: 'https://www.lemonsqueezy.com',
+    description: 'All-in-one payments and tax platform for digital products.',
+    signatures: {
+      globals: ['createLemonSqueezy', 'LemonSqueezy'],
+      scripts: [/assets\.lemonsqueezy\.com\/lemon\.js/i]
+    }
+  },
+  {
+    id: 'gumroad',
+    name: 'Gumroad',
+    category: 'E-Commerce',
+    website: 'https://gumroad.com',
+    description: 'Direct-to-audience digital product checkout platform.',
+    signatures: {
+      scripts: [/gumroad\.com\/js\/gumroad\.js/i],
+      dom: ['a[href*="gumroad.com/l/"]']
+    }
+  },
+  {
+    id: 'chargebee',
+    name: 'Chargebee',
+    category: 'E-Commerce',
+    website: 'https://www.chargebee.com',
+    description: 'Subscription billing and revenue management platform.',
+    signatures: {
+      globals: ['Chargebee'],
+      scripts: [/js\.chargebee\.com\/v2\/chargebee\.js/i]
+    }
+  },
+  {
+    id: 'klarna',
+    name: 'Klarna',
+    category: 'E-Commerce',
+    website: 'https://www.klarna.com',
+    description: 'Flexible buy-now-pay-later checkout integration.',
+    signatures: {
+      globals: ['Klarna'],
+      scripts: [/x\.klarnacdn\.net/i]
+    }
   }
 ];

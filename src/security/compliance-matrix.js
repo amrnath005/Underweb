@@ -84,21 +84,42 @@ export class ComplianceMatrix {
         <p><strong>How to Fix:</strong> ${esc((ch.howToFix || []).join('; '))}</p>
       </div>`).join('');
 
-    const findingsRows = findings.slice(0, 40).map(f => {
+    const findingsRows = findings.slice(0, 60).map((f, idx) => {
       const bp = f.blueprint || {};
       const pe = f.plainEnglish || {};
+      const snippetHtml = f.codeSnippet
+        ? `<pre class="snippet">${esc(f.codeSnippet)}</pre>`
+        : '';
+      const occBadge = (f.occurrences && f.occurrences > 1)
+        ? ` <span class="badge-occ">&times;${f.occurrences}</span>`
+        : '';
       return `
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${esc(f.title)}</strong>
+        <div class="card finding-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" aria-label="Mark finding ${idx + 1} fixed">
+              <strong>${esc(f.title)}</strong>${occBadge}
+            </label>
             <span class="badge">${esc(f.severity)}</span>
           </div>
           ${pe.whatIsOpen ? `<p><strong>Simple Summary:</strong> ${esc(pe.whatIsOpen)}</p>` : ''}
           <p><strong>Weak Section:</strong> <code>${esc(bp.weakSection || f.affectedUrl || '')}</code></p>
+          ${snippetHtml}
           <p><strong>How Attackers Abuse It:</strong> ${esc(bp.howHackersAbuse || pe.hackerAngle || f.explanation || '')}</p>
           <pre>${esc(bp.exactFix || pe.simpleFix || f.remediation || '')}</pre>
         </div>`;
     }).join('');
+
+    const vendors = (report.thirdPartyRisk && Array.isArray(report.thirdPartyRisk.vendors))
+      ? report.thirdPartyRisk.vendors.slice(0, 15)
+      : [];
+    const vendorRows = vendors.map(v => `
+      <tr>
+        <td><code>${esc(v.host)}</code></td>
+        <td><strong>${v.riskScore}/100</strong> (${esc(v.tier)})</td>
+        <td>${v.requests}</td>
+        <td>${esc((v.reasons || []).join(', ') || 'Low-risk asset')}</td>
+      </tr>`).join('');
 
     const compRows = comp.controls.map(c => `
       <tr>
@@ -114,18 +135,21 @@ export class ComplianceMatrix {
 <meta charset="UTF-8">
 <title>Underweb Security Audit Dossier — ${esc(report.mainUrl || 'Website')}</title>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 32px auto; max-width: 960px; line-height: 1.5; background: #f8fafc; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 32px auto; max-width: 980px; line-height: 1.5; background: #f8fafc; padding: 0 16px; }
   h1, h2 { color: #0f172a; }
   .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 20px 0; }
   .tile { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; }
   .tile span { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; display: block; }
   .tile strong { font-size: 22px; }
-  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #cbd5e1; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin-bottom: 12px; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #cbd5e1; margin-bottom: 16px; }
   th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; font-size: 13px; }
   th { background: #f1f5f9; }
   pre { background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+  pre.snippet { background: #1e293b; color: #fde68a; border-left: 3px solid #f59e0b; }
   .badge { background: #fee2e2; color: #b91c1c; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge-occ { background: #e2e8f0; color: #334155; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+  @media print { body { background: #fff; margin: 12px; max-width: none; } .card, table { break-inside: avoid; } }
 </style>
 </head>
 <body>
@@ -148,7 +172,13 @@ export class ComplianceMatrix {
     <tbody>${compRows}</tbody>
   </table>
 
-  <h2>3. Findings, Attacker Methodology &amp; Exact Fix Blueprints (${findings.length})</h2>
+  ${vendors.length ? `<h2>3. Third-Party Vendor Risk Ranking (${vendors.length})</h2>
+  <table>
+    <thead><tr><th>Vendor Host</th><th>Risk Score</th><th>Reqs</th><th>Risk Drivers</th></tr></thead>
+    <tbody>${vendorRows}</tbody>
+  </table>` : ''}
+
+  <h2>${vendors.length ? '4' : '3'}. Interactive Findings Checklist &amp; Exact Fix Blueprints (${findings.length})</h2>
   ${findingsRows || '<div class="card">No security findings recorded for this session.</div>'}
 </body>
 </html>`;
