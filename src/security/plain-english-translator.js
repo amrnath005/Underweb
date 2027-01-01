@@ -273,6 +273,22 @@ export class PlainEnglishTranslator {
       };
     }
 
+    if (id.startsWith('APIHYGIENE_')) {
+      return {
+        whatIsOpen: finding.title || 'A REST/JSON API response or method configuration exposes unnecessary surface.',
+        hackerAngle: finding.explanation || 'Verbose error fields, JSONP callbacks, risky HTTP verbs, or unbounded arrays increase scraping, DoS, and disclosure risk.',
+        simpleFix: finding.remediation || 'Paginate collections, strip debug error fields, retire JSONP in favor of CORS-controlled JSON, and disable TRACE/TRACK.'
+      };
+    }
+
+    if (id.startsWith('EXPOSURE_')) {
+      return {
+        whatIsOpen: finding.title || 'Public content or URL parameters reveal internal hints or harvestable contact data.',
+        hackerAngle: finding.explanation || 'Debug flags, internal HTML comments, or bulk plaintext emails help automated scanners map features and target users.',
+        simpleFix: finding.remediation || 'Remove debug query switches and dev comments in production and avoid publishing bulk raw email lists.'
+      };
+    }
+
     if (id === 'JS_AST_INSECURE_RANDOMNESS') {
       return {
         whatIsOpen: 'A security-named token, OTP, or nonce uses predictable `Math.random()` instead of a cryptographic generator.',

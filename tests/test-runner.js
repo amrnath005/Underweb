@@ -62,6 +62,7 @@ import { runSuite55Tests } from './suite55-hygiene-batch-trend.test.js';
 import { runSuite56Tests } from './suite56-authcache-hardening-scope.test.js';
 import { runSuite57Tests } from './suite57-signal-cats45-47-exports.test.js';
 import { runSuite58Tests } from './suite58-link-rulepack-golden.test.js';
+import { runSuite59Tests } from './suite59-cats49-50-csv-sigs.test.js';
 
 let passed = 0;
 let failed = 0;
@@ -1303,6 +1304,7 @@ runSuite55Tests(suite, assert);
 runSuite56Tests(suite, assert);
 runSuite57Tests(suite, assert);
 runSuite58Tests(suite, assert);
+runSuite59Tests(suite, assert);
 
 // -------------------------------------------------------------
 // Summary

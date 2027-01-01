@@ -11,7 +11,7 @@ Central index for Underweb architecture specs, engine designs, module inventorie
 - [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — Community standards.
 
 ## Technical Specifications & Reference (`docs/`)
-- [MODULE_INDEX.md](MODULE_INDEX.md) — Complete verified inventory of all `143` `src/` modules, `48` security categories, `20` dashboard panels, `data/` packs, `scripts/`, and `31` test modules.
+- [MODULE_INDEX.md](MODULE_INDEX.md) — Complete verified inventory of all `145` `src/` modules, `50` security categories, `20` dashboard panels, `data/` packs, `scripts/`, and `32` test modules.
 - [DETECTION_ENGINE.md](DETECTION_ENGINE.md) — Technology fingerprinting rules, evidence scoring, and inference model.
 - [NETWORK_ENGINE.md](NETWORK_ENGINE.md) — Request tracking, API cataloging, eTLD+1 boundary classification, and telemetry.
 - [GRAPH_ALGORITHMS.md](GRAPH_ALGORITHMS.md) — BFS, DFS, Dijkstra shortest path, connected components, centrality, and depth analysis.

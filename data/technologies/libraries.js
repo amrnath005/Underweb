@@ -330,5 +330,80 @@ export const LIBRARY_TECHNOLOGIES = [
     signatures: {
       dom: ['[data-slot="button"]', '[data-slot="card"]', '[data-slot="dialog-content"]']
     }
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic API',
+    category: 'JavaScript Library',
+    website: 'https://www.anthropic.com',
+    description: 'Claude AI API integration reference.',
+    signatures: {
+      apis: [/api\.anthropic\.com\/v1/i]
+    }
+  },
+  {
+    id: 'elevenlabs',
+    name: 'ElevenLabs',
+    category: 'JavaScript Library',
+    website: 'https://elevenlabs.io',
+    description: 'AI voice synthesis and audio streaming API.',
+    signatures: {
+      apis: [/api\.elevenlabs\.io/i]
+    }
+  },
+  {
+    id: 'lucide',
+    name: 'Lucide Icons',
+    category: 'JavaScript Library',
+    website: 'https://lucide.dev',
+    description: 'Clean open-source SVG icon toolkit.',
+    signatures: {
+      dom: ['svg.lucide'],
+      scripts: [/lucide(?:\.min)?\.js/i]
+    }
+  },
+  {
+    id: 'storybook',
+    name: 'Storybook',
+    category: 'JavaScript Library',
+    website: 'https://storybook.js.org',
+    description: 'Frontend workshop for building and documenting UI components.',
+    signatures: {
+      globals: ['__STORYBOOK_PREVIEW__', '__STORYBOOK_STORY_STORE__']
+    }
+  },
+  {
+    id: 'lottie',
+    name: 'Lottie',
+    category: 'JavaScript Library',
+    website: 'https://airbnb.io/lottie/',
+    description: 'Lightweight vector animation renderer for JSON/dotLottie files.',
+    signatures: {
+      globals: ['lottie', 'bodymovin'],
+      scripts: [/lottie(?:-web)?(?:\.min)?\.js/i]
+    }
+  },
+  {
+    id: 'pixijs',
+    name: 'PixiJS',
+    category: 'JavaScript Library',
+    website: 'https://pixijs.com',
+    description: 'High-speed 2D WebGL rendering engine.',
+    signatures: {
+      globals: ['PIXI'],
+      scripts: [/pixi(?:\.min)?\.js/i]
+    }
+  },
+  {
+    id: 'highlightjs',
+    name: 'highlight.js',
+    category: 'JavaScript Library',
+    website: 'https://highlightjs.org',
+    description: 'Syntax highlighter for web pages and documentation.',
+    signatures: {
+      globals: ['hljs'],
+      dom: ['code.hljs'],
+      scripts: [/highlight(?:\.min)?\.js/i]
+    }
   }
 ];

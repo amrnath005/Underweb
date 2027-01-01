@@ -72,6 +72,8 @@ import { WellKnownAuditor } from './well-known-auditor.js';
 import { ThirdPartyRiskScorer } from './third-party-risk-scorer.js';
 import { BrowserPermissionAuditor } from './browser-permission-auditor.js';
 import { LinkIntegrityAuditor } from './link-integrity-auditor.js';
+import { ApiResponseHygieneAuditor } from './api-response-hygiene-auditor.js';
+import { ContentExposureAuditor } from './content-exposure-auditor.js';
 import { FindingDeduplicator } from './finding-deduplicator.js';
 import { extractContextSnippet } from './context-snippet.js';
 import { FindingModel } from './finding-model.js';
@@ -1103,6 +1105,38 @@ export class SecurityAnalyzer {
     }
 
     // -------------------------------------------------------------
+    // CATEGORY 49: REST/JSON API Response, Method & JSONP Hygiene
+    // -------------------------------------------------------------
+    const apiHygieneReport = ApiResponseHygieneAuditor.analyze(sessionSnapshot);
+    if (Array.isArray(apiHygieneReport.findings)) {
+      apiHygieneReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: f.severity === 'MEDIUM' ? 2 : 0,
+          scoreExplanation: `API response hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CATEGORY 50: Public Content, Debug Flags & JSON-LD Exposure
+    // -------------------------------------------------------------
+    const contentExposureReport = ContentExposureAuditor.analyze(sessionSnapshot);
+    if (Array.isArray(contentExposureReport.findings)) {
+      contentExposureReport.findings.forEach(f => {
+        allFindings.push({
+          ...f,
+          isMainDocument: false,
+          isFirstParty: true,
+          scoreDeduction: 0,
+          scoreExplanation: `Content exposure hygiene: ${f.title}`
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
     // API REVERSE-ENGINEERING & GRAPHQL HARVESTING + SECURITY AUDIT
     // -------------------------------------------------------------
     const openApiReport = OpenApiGenerator.generate(sessionSnapshot);
@@ -1361,6 +1395,8 @@ export class SecurityAnalyzer {
       thirdPartyRisk: thirdPartyRiskReport,
       browserPermissions: browserPermReport,
       linkIntegrity: linkIntegrityReport,
+      apiHygiene: apiHygieneReport,
+      contentExposure: contentExposureReport,
       rawFindingsCount: dedupResult.rawCount,
       collapsedDuplicatesCount: dedupResult.collapsedCount,
       bundleArtifactsCount: Array.isArray(runtime.bundleArtifacts) ? runtime.bundleArtifacts.length : 0,
@@ -1512,6 +1548,14 @@ export class SecurityAnalyzer {
       linkIntegrity: {
         httpFormActions: [], externalBaseTags: [], insecureLinks: [], tabnabbingAnchors: [], javascriptUris: [], findings: [],
         stats: { httpFormActionsCount: 0, externalBaseTagsCount: 0, insecureLinksCount: 0, tabnabbingAnchorsCount: 0, javascriptUrisCount: 0 }
+      },
+      apiHygiene: {
+        unboundedCollections: [], verboseErrorKeys: [], riskyMethods: [], jsonpEndpoints: [], findings: [],
+        stats: { unboundedCollectionsCount: 0, verboseErrorKeysCount: 0, riskyMethodsCount: 0, jsonpEndpointsCount: 0 }
+      },
+      contentExposure: {
+        emailCount: 0, maskedEmails: [], debugParams: [], commentHints: [], jsonLdPii: [], findings: [],
+        stats: { emailCount: 0, debugParamsCount: 0, commentHintsCount: 0, jsonLdPiiCount: 0 }
       },
       rawFindingsCount: 0,
       collapsedDuplicatesCount: 0,

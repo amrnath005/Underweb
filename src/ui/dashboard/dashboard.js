@@ -41,7 +41,7 @@ import { TimeUtils } from '../../utils/time-utils.js';
 import { GraphExporter } from '../../architecture/graph-exporter.js';
 import { DEMO_SNAPSHOTS } from '../../../data/demo-snapshots.js';
 import { escapeHtml, downloadBlob } from './panels/format-utils.js';
-import { buildNetworkCsv, buildExecutiveMarkdown } from './panels/export-utils.js';
+import { buildNetworkCsv, buildFindingsCsv, buildExecutiveMarkdown } from './panels/export-utils.js';
 import { renderApiList, renderLearnGrid } from './panels/core-panels.js';
 import { renderTrendChartSvg } from './panels/trend-chart.js';
 
@@ -1645,12 +1645,40 @@ function renderSecurityTab(cookies) {
     }
   }
 
+  // 9d. Surface Hygiene Summary Strip (Categories 43–50)
+  const shBadge = document.getElementById('surfaceHygieneBadge');
+  const shList = document.getElementById('surfaceHygieneList');
+  if (shBadge || shList) {
+    const items = [
+      ['Response Hygiene', sec.responseHygiene?.findings?.length || 0],
+      ['Auth / Cache', sec.authCache?.findings?.length || 0],
+      ['Well-Known', sec.wellKnown?.findings?.length || 0],
+      ['3rd-Party Vendors', sec.thirdPartyRisk?.stats?.highRiskCount || 0],
+      ['Permissions', sec.browserPermissions?.findings?.length || 0],
+      ['Links / Forms', sec.linkIntegrity?.findings?.length || 0],
+      ['API Hygiene', sec.apiHygiene?.findings?.length || 0],
+      ['Content Exposure', sec.contentExposure?.findings?.length || 0]
+    ];
+    const totalFlags = items.reduce((s, [, n]) => s + n, 0);
+    if (shBadge) {
+      shBadge.textContent = totalFlags > 0 ? `${totalFlags} Flag${totalFlags === 1 ? '' : 's'}` : 'Clean';
+      shBadge.className = `badge ${totalFlags > 0 ? 'badge-amber' : 'badge-emerald'}`;
+    }
+    if (shList) {
+      shList.innerHTML = items.map(([label, n]) =>
+        `<span class="badge ${n > 0 ? 'badge-amber' : 'badge-emerald'}" style="font-size:10.5px;">${escapeHtml(label)}: ${escapeHtml(n)}</span>`
+      ).join('');
+    }
+  }
+
   // 10. Findings List with Live Search, Severity Filter, Signal-First Triage & Click-to-Inspect
   currentSecurityFindings = Array.isArray(sec.findings) ? sec.findings : [];
+  let visibleFindingsCache = currentSecurityFindings;
   const findingsList = document.getElementById('securityFindingsList');
   const searchInput = document.getElementById('findingsSearchInput');
   const sevSelect = document.getElementById('findingsSeverityFilter');
   const triageSelect = document.getElementById('findingsTriageFilter');
+  const btnCsv = document.getElementById('btnExportFilteredFindingsCsv');
   const countBadge = document.getElementById('securityFindingsCountBadge');
 
   const renderFilteredFindings = () => {
@@ -1669,13 +1697,16 @@ function renderSecurityTab(cookies) {
       const haystack = `${f.title || ''} ${f.id || ''} ${f.category || ''} ${f.cwe || ''} ${f.description || ''} ${f.explanation || ''} ${f.parameter || ''} ${f.affectedUrl || ''}`.toLowerCase();
       return haystack.includes(query);
     });
+    visibleFindingsCache = visible;
 
     if (countBadge) {
       const total = currentSecurityFindings.length;
+      const collapsed = sec.collapsedDuplicatesCount || 0;
       const isFiltered = Boolean(query) || sevFilter !== 'ALL' || triageMode !== 'ALL';
+      const dupText = collapsed > 0 ? ` (${collapsed} dupes collapsed)` : '';
       countBadge.textContent = isFiltered
-        ? `${visible.length} of ${total} Finding${total === 1 ? '' : 's'}`
-        : `${total} Finding${total === 1 ? '' : 's'}`;
+        ? `${visible.length} of ${total} Finding${total === 1 ? '' : 's'}${dupText}`
+        : `${total} Finding${total === 1 ? '' : 's'}${dupText}`;
       countBadge.className = `badge ${visible.length === 0 ? 'badge-emerald' : 'badge-neutral'}`;
     }
 
@@ -1737,6 +1768,12 @@ function renderSecurityTab(cookies) {
   if (triageSelect && !triageSelect._uwBound) {
     triageSelect._uwBound = true;
     triageSelect.addEventListener('change', renderFilteredFindings);
+  }
+  if (btnCsv) {
+    btnCsv.onclick = () => {
+      const host = (currentSession?.primaryDomain || 'target').replace(/[^a-zA-Z0-9.-]/g, '_');
+      downloadBlob(buildFindingsCsv(visibleFindingsCache), `underweb-findings-${host}.csv`, 'text/csv');
+    };
   }
   renderFilteredFindings();
 

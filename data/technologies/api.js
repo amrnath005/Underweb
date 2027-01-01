@@ -78,5 +78,46 @@ export const API_TECHNOLOGIES = [
     signatures: {
       apis: [/\/rpc(?:\?|$)/i, /\/jsonrpc(?:\?|$)/i]
     }
+  },
+  {
+    id: 'algolia',
+    name: 'Algolia Search',
+    category: 'API Technology',
+    website: 'https://www.algolia.com',
+    description: 'Hosted instant search and discovery API.',
+    signatures: {
+      globals: ['algoliasearch'],
+      apis: [/\.algolianet\.com/i, /\.algolia\.net/i]
+    }
+  },
+  {
+    id: 'typesense',
+    name: 'Typesense',
+    category: 'API Technology',
+    website: 'https://typesense.org',
+    description: 'Open-source typo-tolerant search engine API.',
+    signatures: {
+      apis: [/\.typesense\.net/i]
+    }
+  },
+  {
+    id: 'meilisearch',
+    name: 'Meilisearch',
+    category: 'API Technology',
+    website: 'https://www.meilisearch.com',
+    description: 'Fast open-source full-text and vector search API.',
+    signatures: {
+      apis: [/\.meilisearch\.io/i]
+    }
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI API',
+    category: 'API Technology',
+    website: 'https://openai.com',
+    description: 'AI language and multimodal model API endpoint reference.',
+    signatures: {
+      apis: [/api\.openai\.com\/v1/i]
+    }
   }
 ];

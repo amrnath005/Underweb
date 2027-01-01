@@ -23,6 +23,29 @@ export function buildNetworkCsv(requests = []) {
 }
 
 /**
+ * Build a quote-escaped, formula-injection-safe CSV export of security findings.
+ * @param {Array<object>} findings
+ * @returns {string}
+ */
+export function buildFindingsCsv(findings = []) {
+  const headers = ['Severity', 'ID', 'Title', 'Category', 'CWE', 'Occurrences', 'Tier', 'Affected URL', 'Parameter', 'Summary'];
+  const list = Array.isArray(findings) ? findings : [];
+  const rows = list.map(f => [
+    csvSafeCell(f?.severity || ''),
+    csvSafeCell(f?.id || ''),
+    csvSafeCell(f?.title || ''),
+    csvSafeCell(f?.category || ''),
+    csvSafeCell(f?.cwe || ''),
+    csvSafeCell(f?.occurrences || 1),
+    csvSafeCell(f?.bountyTriage?.tier || ''),
+    csvSafeCell(f?.affectedUrl || ''),
+    csvSafeCell(f?.parameter || ''),
+    csvSafeCell(f?.plainEnglish?.whatIsOpen || f?.explanation || '')
+  ]);
+  return [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+}
+
+/**
  * Build an executive Markdown summary report from session telemetry and SecurityAnalyzer output.
  * @param {object} currentSession
  * @param {object} rep

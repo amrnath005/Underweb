@@ -75,6 +75,7 @@ try {
     ['Dashboard renders runtimeBugsList container', dashDom.includes('id="runtimeBugsList"')],
     ['Dashboard renders Tab 05 live finding filters', dashDom.includes('id="findingsSearchInput"') && dashDom.includes('id="findingsSeverityFilter"') && dashDom.includes('id="findingsTriageFilter"')],
     ['Dashboard renders Tab 05 vendor risk & Tab 06 rule pack controls', dashDom.includes('id="thirdPartyRiskList"') && dashDom.includes('id="btnExportCustomRules"') && dashDom.includes('id="btnImportCustomRules"')],
+    ['Dashboard renders Tab 05 hygiene strip & findings CSV button', dashDom.includes('id="surfaceHygieneList"') && dashDom.includes('id="btnExportFilteredFindingsCsv"')],
     ['Dashboard renders Tab 18 offline dropzone & trend chart', dashDom.includes('id="offlineImportDropzone"') && dashDom.includes('id="historyTrendChart"')],
     ['Dashboard ES modules hydrated target host or playground', dashDom.includes('id="targetHostname"')]
   ];

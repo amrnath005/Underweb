@@ -313,6 +313,30 @@ export class RemediationBlueprint {
       });
     }
 
+    if (id.startsWith('APIHYGIENE_')) {
+      const apiFixes = {
+        APIHYGIENE_RISKY_HTTP_METHODS: '# Nginx:\nif ($request_method ~ ^(TRACE|TRACK|DEBUG)$) { return 405; }',
+        APIHYGIENE_JSONP_CALLBACK_EXPOSED: '// Replace JSONP with CORS-restricted JSON:\nres.setHeader("Content-Type", "application/json");\nres.setHeader("Vary", "Origin");\nres.json(payload);',
+        APIHYGIENE_UNBOUNDED_COLLECTION: 'const limit = Math.min(Number(req.query.limit) || 25, 50);\nconst rows = await db.items.findMany({ take: limit });',
+        APIHYGIENE_VERBOSE_ERROR_KEYS: 'res.status(500).json({ error: "Internal Server Error", requestId }); // Log stack strictly server-side'
+      };
+      return finalize({
+        weakSection: `REST / JSON API Hygiene (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Verbose errors, unbounded arrays, risky HTTP verbs, or JSONP expose unnecessary API surface.',
+        fixLanguage: 'javascript',
+        exactFix: apiFixes[id] || (finding.remediation || 'Enforce pagination, generic production errors, strict HTTP method allowlists, and JSON over CORS.')
+      });
+    }
+
+    if (id.startsWith('EXPOSURE_')) {
+      return finalize({
+        weakSection: `Public Content Exposure (${finding.parameter || target})`,
+        howHackersAbuse: finding.explanation || 'Debug parameters, internal HTML comments, or raw email lists aid reconnaissance and scraping.',
+        fixLanguage: 'text',
+        exactFix: finding.remediation || 'Strip dev comments and debug flags in production builds and avoid publishing bulk raw email lists.'
+      });
+    }
+
     // 3. Broken Object Level Authorization (IDOR / BOLA)
     if (cat === 'ACCESS_CONTROL' || id.includes('IDOR') || id.includes('BOLA') || cwe === 'CWE-639') {
       return finalize({

@@ -14,6 +14,11 @@ All notable changes to the **Underweb** project will be documented in this file.
   - Passed `{ scopeRules: scope }` instead of `{ rawScopeRules: scope }` to `SecurityAnalyzer.analyze()` so `--scope` properly evaluates in-scope vs. out-of-scope URLs in headless CI audits.
 
 ### Added
+- **50-Category Milestone — API & Content Exposure Auditors (`ApiResponseHygieneAuditor` Cat 49 & `ContentExposureAuditor` Cat 50)**:
+  - Cat 49 detects unbounded 200+ item JSON collections, verbose `stack`/`sql`/`debug` error keys, risky `TRACE`/`TRACK`/`DEBUG` HTTP methods, and JSONP callback reflection.
+  - Cat 50 detects bulk plaintext email exposure (masked in evidence), `debug`/`mock`/`bypass`/`impersonate` query flags, internal HTML comment hints (redacted), and JSON-LD contact fields.
+- **270-Signature Milestone (`240 → 270` unique)**: Added 30 non-duplicate signatures across Analytics/Support/Observability (`intercom`, `crisp`, `zendesk`, `drift`, `hubspot`, `tawk`, `launchdarkly`, `statsig`, `bugsnag`, `rollbar`), E-Commerce (`razorpay`, `adyen`, `square`, `braintree`, `mollie`), CMS (`prismic`, `framer`, `directus`, `hygraph`), API/AI (`algolia`, `typesense`, `meilisearch`, `openai`), and Libraries/AI (`anthropic`, `elevenlabs`, `lucide`, `storybook`, `lottie`, `pixijs`, `highlightjs`).
+- **Tab 05 Surface Hygiene Strip & Filtered Findings CSV**: Added live Category 43–50 status pill strip (`#surfaceHygieneList`), collapsed duplicate count display on the findings badge, and formula-safe **Export CSV** (`buildFindingsCsv()`) for filtered findings.
 - **HTML Link, Base-Tag, Form-Action & Preload Integrity Auditor (`LinkIntegrityAuditor` — Category 48)**: Passively detects cleartext `http://` form actions on HTTPS pages, external/insecure `<base href>` tags, cleartext canonical/preload/stylesheet links, `target="_blank"` anchors missing `rel="noopener noreferrer"`, and inline `javascript:` URIs.
 - **Portable Custom Rule Pack Export/Import (`RulePackIO`)**: Export and import validated JSON rule packs (`customTemplates` + `secListWords`, 256 KB cap) directly inside Tab 06.
 - **Tab 05 Third-Party Vendor Blast-Radius Card**: Surfaces ranked external host risk scores (`0–100`), request counts, and risk drivers live inside Security & Privacy.
@@ -41,8 +46,8 @@ All notable changes to the **Underweb** project will be documented in this file.
   - Added zero-dependency XSS-escaped inline SVG security score trend chart (`renderTrendChartSvg`) plotting up to the last 12 chronological saved snapshots.
 - **Batch Directory CLI Mode (`bin/underweb-cli.js --input-dir <dir>`)**:
   - Scans all `.har` and `.json` captures inside a directory, deduplicates identical findings, aggregates runtime/HTTP `5xx` bugs, emits unified SARIF 2.1.0, Markdown table, JSON, or summary reports, and enforces `--fail-on` CI exit codes.
-- **Automated Tests (Suites 55–58)**:
-  - Added `tests/suite55-hygiene-batch-trend.test.js`, `tests/suite56-authcache-hardening-scope.test.js`, `tests/suite57-signal-cats45-47-exports.test.js`, and `tests/suite58-link-rulepack-golden.test.js` bringing the suite to **`1319 Passed, 0 Failed`**.
+- **Automated Tests (Suites 55–59)**:
+  - Added `tests/suite55-hygiene-batch-trend.test.js`, `tests/suite56-authcache-hardening-scope.test.js`, `tests/suite57-signal-cats45-47-exports.test.js`, `tests/suite58-link-rulepack-golden.test.js`, and `tests/suite59-cats49-50-csv-sigs.test.js` bringing the suite to **`1337 Passed, 0 Failed`**.
 
 ---
 

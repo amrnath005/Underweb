@@ -134,5 +134,60 @@ export const ECOMMERCE_TECHNOLOGIES = [
       globals: ['Klarna'],
       scripts: [/x\.klarnacdn\.net/i]
     }
+  },
+  {
+    id: 'razorpay',
+    name: 'Razorpay',
+    category: 'E-Commerce',
+    website: 'https://razorpay.com',
+    description: 'Payment gateway and subscription checkout platform.',
+    signatures: {
+      globals: ['Razorpay'],
+      scripts: [/checkout\.razorpay\.com/i]
+    }
+  },
+  {
+    id: 'adyen',
+    name: 'Adyen',
+    category: 'E-Commerce',
+    website: 'https://www.adyen.com',
+    description: 'Global enterprise payment processing and checkout SDK.',
+    signatures: {
+      globals: ['AdyenCheckout'],
+      scripts: [/checkoutshopper-(?:live|test)\.adyen\.com/i]
+    }
+  },
+  {
+    id: 'square',
+    name: 'Square Web Payments',
+    category: 'E-Commerce',
+    website: 'https://squareup.com',
+    description: 'Point-of-sale and web payments SDK.',
+    signatures: {
+      globals: ['Square'],
+      scripts: [/web\.squarecdn\.com/i]
+    }
+  },
+  {
+    id: 'braintree',
+    name: 'Braintree',
+    category: 'E-Commerce',
+    website: 'https://www.braintreepayments.com',
+    description: 'PayPal-backed payment gateway and card vaulting SDK.',
+    signatures: {
+      globals: ['braintree'],
+      scripts: [/js\.braintreegateway\.com/i]
+    }
+  },
+  {
+    id: 'mollie',
+    name: 'Mollie',
+    category: 'E-Commerce',
+    website: 'https://www.mollie.com',
+    description: 'European payments platform and checkout components.',
+    signatures: {
+      globals: ['Mollie'],
+      scripts: [/js\.mollie\.com/i]
+    }
   }
 ];

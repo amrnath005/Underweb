@@ -140,5 +140,49 @@ export const CMS_TECHNOLOGIES = [
       globals: ['storyblok'],
       apis: [/api\.storyblok\.com/i]
     }
+  },
+  {
+    id: 'prismic',
+    name: 'Prismic',
+    category: 'CMS',
+    website: 'https://prismic.io',
+    description: 'Headless slice-based website builder and CMS.',
+    signatures: {
+      apis: [/\.prismic\.io\/api/i],
+      scripts: [/static\.cdn\.prismic\.io/i]
+    }
+  },
+  {
+    id: 'framer',
+    name: 'Framer Sites',
+    category: 'CMS',
+    website: 'https://www.framer.com',
+    description: 'Visual web design and hosting platform with React publishing.',
+    signatures: {
+      dom: ['meta[name="generator"][content*="Framer"]'],
+      scripts: [/events\.framer\.com/i, /framerusercontent\.com/i]
+    }
+  },
+  {
+    id: 'directus',
+    name: 'Directus',
+    category: 'CMS',
+    website: 'https://directus.io',
+    description: 'Open-source data platform and headless CMS wrapping SQL databases.',
+    signatures: {
+      headers: {
+        'x-powered-by': /Directus/i
+      }
+    }
+  },
+  {
+    id: 'hygraph',
+    name: 'Hygraph (GraphCMS)',
+    category: 'CMS',
+    website: 'https://hygraph.com',
+    description: 'Federated GraphQL-native headless CMS.',
+    signatures: {
+      apis: [/\.hygraph\.com\/v\d+\//i, /api-[a-z0-9-]+\.graphcms\.com/i]
+    }
   }
 ];

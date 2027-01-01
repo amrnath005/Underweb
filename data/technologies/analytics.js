@@ -241,5 +241,114 @@ export const ANALYTICS_TECHNOLOGIES = [
       scripts: [/cdn\.heapanalytics\.com/i],
       cookies: [/^_hp2_id\./i]
     }
+  },
+  {
+    id: 'intercom',
+    name: 'Intercom',
+    category: 'Analytics',
+    website: 'https://www.intercom.com',
+    description: 'Customer messaging and live chat support platform.',
+    signatures: {
+      globals: ['Intercom', 'intercomSettings'],
+      scripts: [/widget\.intercom\.io/i]
+    }
+  },
+  {
+    id: 'crisp',
+    name: 'Crisp Chat',
+    category: 'Analytics',
+    website: 'https://crisp.chat',
+    description: 'Real-time customer messaging and helpdesk widget.',
+    signatures: {
+      globals: ['$crisp', 'CRISP_WEBSITE_ID'],
+      scripts: [/client\.crisp\.chat\/l\.js/i]
+    }
+  },
+  {
+    id: 'zendesk',
+    name: 'Zendesk Widget',
+    category: 'Analytics',
+    website: 'https://www.zendesk.com',
+    description: 'Customer service, ticketing, and embeddable web widget.',
+    signatures: {
+      globals: ['zE', 'zESettings'],
+      scripts: [/static\.zdassets\.com/i]
+    }
+  },
+  {
+    id: 'drift',
+    name: 'Drift',
+    category: 'Analytics',
+    website: 'https://www.drift.com',
+    description: 'Conversational marketing and sales chat widget.',
+    signatures: {
+      globals: ['drift', 'driftt'],
+      scripts: [/js\.driftt\.com/i]
+    }
+  },
+  {
+    id: 'hubspot',
+    name: 'HubSpot',
+    category: 'Analytics',
+    website: 'https://www.hubspot.com',
+    description: 'CRM, marketing automation, and analytics tracking suite.',
+    signatures: {
+      globals: ['_hsq', 'hbspt'],
+      scripts: [/js\.hs-scripts\.com/i, /js\.hsforms\.net/i],
+      cookies: [/^hubspotutk$/i]
+    }
+  },
+  {
+    id: 'tawk',
+    name: 'Tawk.to',
+    category: 'Analytics',
+    website: 'https://www.tawk.to',
+    description: 'Free live chat messaging widget.',
+    signatures: {
+      globals: ['Tawk_API'],
+      scripts: [/embed\.tawk\.to/i]
+    }
+  },
+  {
+    id: 'launchdarkly',
+    name: 'LaunchDarkly',
+    category: 'Analytics',
+    website: 'https://launchdarkly.com',
+    description: 'Feature flag management and experimentation platform.',
+    signatures: {
+      apis: [/clientsdk\.launchdarkly\.com/i, /events\.launchdarkly\.com/i]
+    }
+  },
+  {
+    id: 'statsig',
+    name: 'Statsig',
+    category: 'Analytics',
+    website: 'https://www.statsig.com',
+    description: 'Product experimentation, A/B testing, and feature gating platform.',
+    signatures: {
+      apis: [/statsigapi\.net/i, /featuregates\.org/i]
+    }
+  },
+  {
+    id: 'bugsnag',
+    name: 'Bugsnag',
+    category: 'Analytics',
+    website: 'https://www.bugsnag.com',
+    description: 'Application stability and real-time error monitoring SDK.',
+    signatures: {
+      globals: ['Bugsnag'],
+      scripts: [/d2wy8f7a9ursnm\.cloudfront\.net\/v\d+\/bugsnag/i]
+    }
+  },
+  {
+    id: 'rollbar',
+    name: 'Rollbar',
+    category: 'Analytics',
+    website: 'https://rollbar.com',
+    description: 'Real-time error tracking and debugging service.',
+    signatures: {
+      globals: ['Rollbar'],
+      scripts: [/cdn\.rollbar\.com/i]
+    }
   }
 ];

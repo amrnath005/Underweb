@@ -685,6 +685,15 @@
               <div id="thirdPartyRiskList" style="padding: 12px; font-size: 11.5px; color: var(--text-secondary);">No external third-party hosts observed on this session.</div>
             </div>
 
+            <!-- Surface Hygiene Summary Strip (Categories 43–50) -->
+            <div class="card" style="margin-top: 12px; border-left: 3px solid #06b6d4;">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="card-title">Policy, Links, API &amp; Content Hygiene (Categories 43–50)</span>
+                <span id="surfaceHygieneBadge" class="badge badge-emerald">Clean</span>
+              </div>
+              <div id="surfaceHygieneList" style="padding: 12px; font-size: 11.5px; color: var(--text-secondary); display: flex; gap: 8px; flex-wrap: wrap;">No hygiene flags across response headers, auth/cache, well-known files, browser permissions, HTML links, API responses, or public content.</div>
+            </div>
+
             <!-- Findings List -->
             <div class="card" style="margin-top: 12px;">
               <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -704,6 +713,7 @@
                     <option value="SIGNAL_FIRST">Signal First (T1+T2)</option>
                     <option value="LEADS_ONLY">Tier-1 Leads Only</option>
                   </select>
+                  <button id="btnExportFilteredFindingsCsv" class="btn btn-sm btn-outline" style="font-size:11px; padding:3px 8px;">Export CSV</button>
                   <span id="securityFindingsCountBadge" class="badge badge-neutral">0 Findings</span>
                 </div>
               </div>
